@@ -4,24 +4,7 @@
             "outputFile": "ru.local.squidproxy.app-mergeDebugResources-47:/values-pa/values-pa.xml",
             "map": [
                 {
-                    "source": "/home/codespace/.gradle/caches/8.9/transforms/407e085a691fc16d00622fc76092b7ec/transformed/core-1.15.0/res/values-pa/values-pa.xml",
-                    "from": {
-                        "startLines": "2,3,4,5,6,7,8,9",
-                        "startColumns": "4,4,4,4,4,4,4,4",
-                        "startOffsets": "55,153,255,355,456,558,656,785",
-                        "endColumns": "97,101,99,100,101,97,128,100",
-                        "endOffsets": "148,250,350,451,553,651,780,881"
-                    },
-                    "to": {
-                        "startLines": "2,3,4,5,6,7,8,81",
-                        "startColumns": "4,4,4,4,4,4,4,4",
-                        "startOffsets": "105,203,305,405,506,608,706,8279",
-                        "endColumns": "97,101,99,100,101,97,128,100",
-                        "endOffsets": "198,300,400,501,603,701,830,8375"
-                    }
-                },
-                {
-                    "source": "/home/codespace/.gradle/caches/8.9/transforms/67c3efd3d3a9918256a07093223e32e1/transformed/ui-release/res/values-pa/values-pa.xml",
+                    "source": "/home/codespace/.gradle/caches/8.13/transforms/99fbaf52e38538b0eb207793e1de8ab4/transformed/ui-release/res/values-pa/values-pa.xml",
                     "from": {
                         "startLines": "2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19",
                         "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",
@@ -38,7 +21,24 @@
                     }
                 },
                 {
-                    "source": "/home/codespace/.gradle/caches/8.9/transforms/a138f7ba3f2782b712cbd55662aae3bc/transformed/foundation-release/res/values-pa/values-pa.xml",
+                    "source": "/home/codespace/.gradle/caches/8.13/transforms/00217806b051786631274639e5ed7fe6/transformed/core-1.15.0/res/values-pa/values-pa.xml",
+                    "from": {
+                        "startLines": "2,3,4,5,6,7,8,9",
+                        "startColumns": "4,4,4,4,4,4,4,4",
+                        "startOffsets": "55,153,255,355,456,558,656,785",
+                        "endColumns": "97,101,99,100,101,97,128,100",
+                        "endOffsets": "148,250,350,451,553,651,780,881"
+                    },
+                    "to": {
+                        "startLines": "2,3,4,5,6,7,8,81",
+                        "startColumns": "4,4,4,4,4,4,4,4",
+                        "startOffsets": "105,203,305,405,506,608,706,8279",
+                        "endColumns": "97,101,99,100,101,97,128,100",
+                        "endOffsets": "198,300,400,501,603,701,830,8375"
+                    }
+                },
+                {
+                    "source": "/home/codespace/.gradle/caches/8.13/transforms/85d32d910d8f5328396d299248a47a13/transformed/foundation-release/res/values-pa/values-pa.xml",
                     "from": {
                         "startLines": "2,3",
                         "startColumns": "4,4",
@@ -55,7 +55,7 @@
                     }
                 },
                 {
-                    "source": "/home/codespace/.gradle/caches/8.9/transforms/1cf77ee8940570bf81231416702d3c15/transformed/material3-release/res/values-pa/values-pa.xml",
+                    "source": "/home/codespace/.gradle/caches/8.13/transforms/af482f26e25433847fa9ce20ae3013af/transformed/material3-release/res/values-pa/values-pa.xml",
                     "from": {
                         "startLines": "2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58",
                         "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",

@@ -4,7 +4,7 @@
             "outputFile": "ru.local.squidproxy.app-mergeDebugResources-47:/values-v30/values-v30.xml",
             "map": [
                 {
-                    "source": "/home/codespace/.gradle/caches/8.9/transforms/1cf77ee8940570bf81231416702d3c15/transformed/material3-release/res/values-v30/values-v30.xml",
+                    "source": "/home/codespace/.gradle/caches/8.13/transforms/af482f26e25433847fa9ce20ae3013af/transformed/material3-release/res/values-v30/values-v30.xml",
                     "from": {
                         "startLines": "2",
                         "startColumns": "4",

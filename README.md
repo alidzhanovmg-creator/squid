@@ -4,7 +4,7 @@
 
 ## Сборка
 
-Требуется JDK 17 и Android SDK с API 35.
+Требуется JDK 17 и Android SDK с API 36 (Android 16).
 
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
@@ -18,4 +18,6 @@ export PATH="$JAVA_HOME/bin:$PATH"
 sdk.dir=/opt/android-sdk
 ```
 
-Перед запуском на устройстве положите собранный `hev-socks5-tunnel.aar` в `app/libs/`. APK успешно собирается без этого внешнего артефакта, но при запуске нативный туннель не будет доступен без AAR и его JNI-библиотек.
+`app/libs/hev-socks5-tunnel.aar` включён в проект. Это локальная сборка `heiher/hev-socks5-tunnel` (upstream commit `74a76b9eca60f34b72f333f8664d353a0c9adf20`) с JNI-классом upstream, ABI `arm64-v8a` и `x86_64`; native-библиотеки собраны NDK 28.2 с 16-КБ выравниванием страниц. Лицензии библиотеки и её подмодулей вложены в AAR в `assets/third_party_licenses/`.
+
+Для старта native-моста используется фактический upstream JNI API, который возвращает `boolean`. Полноценное соединение с Squid всё равно требует корректных серверных настроек и проверки на устройстве.

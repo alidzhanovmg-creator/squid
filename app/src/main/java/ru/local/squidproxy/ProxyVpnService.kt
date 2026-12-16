@@ -491,8 +491,8 @@ class ProxyVpnService : VpnService() {
             if (method == null) {
                 TunnelState.status.value = StatusState("Нет связи с прокси", "hev-socks5-tunnel.aar не найден")
             } else {
-                val result = method.invoke(null, configPath, fd) as? Int ?: -1
-                if (result != 0) {
+                val started = method.invoke(null, configPath, fd) as? Boolean ?: false
+                if (!started) {
                     TunnelState.status.value = StatusState("Нет связи с прокси", "Не удалось запустить туннель")
                 }
             }
