@@ -250,8 +250,7 @@ class ProxyVpnService : VpnService() {
     private fun runHealthCheck() {
         scope.launch {
             val result = ProxyBridge.healthCheck(this@ProxyVpnService, settings)
-            val reason = if (result == "Нет связи с прокси") "Нет связи с прокси" else ""
-            TunnelState.status.value = StatusState(result, reason)
+            TunnelState.status.value = StatusState(result.status, result.reason)
         }
     }
 

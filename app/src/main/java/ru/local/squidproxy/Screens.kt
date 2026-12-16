@@ -107,7 +107,7 @@ private fun StatusDot(status: String) {
         "Подключено" -> Color(0xFF2E7D32)
         "Проверка..." -> Color(0xFFF9A825)
         "Ошибка авторизации (407)", "Нет связи с прокси" -> Color(0xFFC62828)
-        else -> Color(0xFF757575)
+        else -> if (status.startsWith("Ошибка прокси")) Color(0xFFC62828) else Color(0xFF757575)
     }
     Spacer(
         Modifier

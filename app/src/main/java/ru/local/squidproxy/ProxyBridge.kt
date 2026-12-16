@@ -7,10 +7,16 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.io.IOException
 import javax.net.ssl.SSLParameters
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 const val HEALTHCHECK_TARGET = "example.com:443"
+
+data class ProxyHealthCheckResult(
+    val status: String,
+    val reason: String = ""
+)
 
 object ProxyBridge {
     fun socketFor(
@@ -48,7 +54,9 @@ object ProxyBridge {
                 .createSocket(raw, host, port, true) as SSLSocket
             ssl.soTimeout = timeoutMs
             ssl.sslParameters = SSLParameters().apply {
-                serverNames = listOf(javax.net.ssl.SNIHostName(host))
+                if (parseLiteralIPv4(host) == null) {
+                    serverNames = listOf(javax.net.ssl.SNIHostName(host))
+                }
                 endpointIdentificationAlgorithm = "HTTPS"
             }
             ssl.startHandshake()
@@ -59,23 +67,40 @@ object ProxyBridge {
         }
     }
 
-    fun healthCheck(vpnService: VpnService, settings: ProxySettings): String {
-        val target = HEALTHCHECK_TARGET.substringBefore(':')
-        val port = 443
-        val socket = try {
-            if (settings.protocol == "HTTPS") {
-                sslSocketFor(vpnService, settings.host, settings.port)
-            } else {
-                socketFor(vpnService, settings.host, settings.port)
-            }
-        } catch (_: Exception) {
-            null
-        } ?: return "Нет связи с прокси"
-
+    fun healthCheck(vpnService: VpnService, settings: ProxySettings): ProxyHealthCheckResult {
+        val address = resolveIPv4(settings.host)
+            ?: return ProxyHealthCheckResult(
+                "Нет связи с прокси",
+                "Не удалось определить IPv4-адрес сервера. Укажите домен или IPv4 без http://."
+            )
+        var socket: Socket? = null
         return try {
-            socket.soTimeout = 5_000
+            val raw = Socket()
+            socket = raw
+            if (!vpnService.protect(raw)) {
+                throw IOException("Не удалось направить соединение к прокси вне VPN-туннеля")
+            }
+            raw.tcpNoDelay = true
+            raw.connect(InetSocketAddress(address, settings.port), 5_000)
+
+            if (settings.protocol == "HTTPS") {
+                val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                    .createSocket(raw, settings.host, settings.port, true) as SSLSocket
+                socket = ssl
+                ssl.soTimeout = 5_000
+                ssl.sslParameters = SSLParameters().apply {
+                    if (parseLiteralIPv4(settings.host) == null) {
+                        serverNames = listOf(javax.net.ssl.SNIHostName(settings.host))
+                    }
+                    endpointIdentificationAlgorithm = "HTTPS"
+                }
+                ssl.startHandshake()
+            }
+
+            val connectedSocket = socket ?: throw IOException("Не удалось открыть соединение с прокси")
+            connectedSocket.soTimeout = 5_000
             val authorization = basicAuthorization(settings.username, settings.password)
-            socket.getOutputStream().apply {
+            connectedSocket.getOutputStream().apply {
                 write(
                     ("CONNECT $HEALTHCHECK_TARGET HTTP/1.1\r\n" +
                         "Host: $HEALTHCHECK_TARGET\r\n" +
@@ -85,19 +110,35 @@ object ProxyBridge {
                 )
                 flush()
             }
-            val statusLine = socket.getInputStream().bufferedReader(Charsets.US_ASCII).readLine()
+            val statusLine = connectedSocket.getInputStream().bufferedReader(Charsets.US_ASCII).readLine()
             val code = statusLine?.split(' ')?.getOrNull(1)?.toIntOrNull()
             when (code) {
-                407 -> "Ошибка авторизации (407)"
-                null -> "Нет связи с прокси"
-                else -> if (code in 100..599) "Подключено" else "Нет связи с прокси"
+                407 -> ProxyHealthCheckResult(
+                    "Ошибка авторизации (407)",
+                    "Прокси отклонил учетные данные"
+                )
+                null -> ProxyHealthCheckResult(
+                    "Нет связи с прокси",
+                    "Прокси не вернул корректный HTTP-ответ на CONNECT"
+                )
+                in 200..299 -> ProxyHealthCheckResult("Подключено")
+                else -> ProxyHealthCheckResult(
+                    "Ошибка прокси ($code)",
+                    "Прокси ответил HTTP $code на запрос CONNECT"
+                )
             }
-        } catch (_: SocketTimeoutException) {
-            "Нет связи с прокси"
-        } catch (_: Exception) {
-            "Нет связи с прокси"
+        } catch (exception: SocketTimeoutException) {
+            ProxyHealthCheckResult(
+                "Нет связи с прокси",
+                "Истекло время ожидания ответа от ${settings.host}:${settings.port}"
+            )
+        } catch (exception: Exception) {
+            ProxyHealthCheckResult(
+                "Нет связи с прокси",
+                exception.localizedMessage ?: exception.javaClass.simpleName
+            )
         } finally {
-            socket.close()
+            socket?.close()
         }
     }
 
