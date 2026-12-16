@@ -1,0 +1,107 @@
+package ru.local.squidproxy
+
+import android.content.Context
+import android.util.Base64
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import java.security.GeneralSecurityException
+import java.security.KeyStore
+import javax.crypto.AEADBadTagException
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.flow.first
+import org.json.JSONObject
+
+data class ProxySettings(
+    val protocol: String = "HTTP",
+    val host: String = "",
+    val port: Int = 3128,
+    val username: String = "",
+    val password: String = "",
+    val noProxy: String = "localhost, 127.0.0.1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16"
+)
+
+private val Context.settingsDataStore by preferencesDataStore("squid_settings")
+private val ENCRYPTED_SETTINGS = stringPreferencesKey("encrypted_settings")
+
+object SettingsStore {
+    private const val KEY_ALIAS = "squid_proxy_aes_key"
+    private val androidKeyStore: KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    suspend fun load(context: Context): ProxySettings {
+        val encoded = context.settingsDataStore.data.first()[ENCRYPTED_SETTINGS]
+        if (encoded.isNullOrEmpty()) return ProxySettings()
+        return try {
+            val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+            if (bytes.size <= 12) throw GeneralSecurityException("Invalid encrypted settings")
+            val iv = bytes.copyOfRange(0, 12)
+            val ciphertext = bytes.copyOfRange(12, bytes.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getKey(), GCMParameterSpec(128, iv))
+            val json = JSONObject(String(cipher.doFinal(ciphertext), Charsets.UTF_8))
+            ProxySettings(
+                protocol = if (json.optString("protocol") == "HTTPS") "HTTPS" else "HTTP",
+                host = json.optString("host").trim(),
+                port = json.optInt("port", 3128).coerceIn(1, 65535),
+                username = json.optString("username"),
+                password = json.optString("password"),
+                noProxy = json.optString(
+                    "noProxy",
+                    "localhost, 127.0.0.1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16"
+                )
+            )
+        } catch (_: AEADBadTagException) {
+            clear(context)
+            ProxySettings()
+        } catch (_: GeneralSecurityException) {
+            clear(context)
+            ProxySettings()
+        } catch (_: Exception) {
+            clear(context)
+            ProxySettings()
+        }
+    }
+
+    suspend fun save(context: Context, settings: ProxySettings) {
+        val json = JSONObject()
+            .put("protocol", settings.protocol)
+            .put("host", settings.host)
+            .put("port", settings.port)
+            .put("username", settings.username)
+            .put("password", settings.password)
+            .put("noProxy", settings.noProxy)
+        val iv = java.security.SecureRandom().generateSeed(12)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getKey(), GCMParameterSpec(128, iv))
+        val ciphertext = cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
+        val encoded = Base64.encodeToString(iv + ciphertext, Base64.NO_WRAP)
+        context.settingsDataStore.edit { preferences ->
+            preferences[ENCRYPTED_SETTINGS] = encoded
+        }
+    }
+
+    suspend fun clear(context: Context) {
+        context.settingsDataStore.edit { preferences ->
+            preferences.remove(ENCRYPTED_SETTINGS)
+        }
+    }
+
+    private fun getKey(): SecretKey {
+        val existing = androidKeyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+        val keyGenerator = KeyGenerator.getInstance("AES", "AndroidKeyStore")
+        keyGenerator.init(
+            android.security.keystore.KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+            ).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        )
+        return keyGenerator.generateKey()
+    }
+}

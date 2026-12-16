@@ -1,0 +1,514 @@
+package ru.local.squidproxy
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.VpnService
+import android.os.Build
+import android.os.IBinder
+import android.os.ParcelFileDescriptor
+import android.system.OsConstants
+import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.io.BufferedReader
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.*
+import java.net.Inet4Address
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+data class StatusState(
+    val status: String = "Отключено",
+    val reason: String = ""
+)
+
+object TunnelState {
+    val status = MutableStateFlow(StatusState())
+    val isRunning = MutableStateFlow(false)
+}
+
+class ProxyVpnService : VpnService() {
+    companion object {
+        const val ACTION_STOP = "ru.local.squidproxy.ACTION_STOP"
+        const val NOTIFICATION_ID = 101
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var pfd: ParcelFileDescriptor? = null
+    private var socksServer: ServerSocket? = null
+    private var pool: ExecutorService? = null
+    private var healthJob: Job? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var settings = ProxySettings()
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        scope.launch {
+            settings = SettingsStore.load(applicationContext)
+            startTunnel()
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onRevoke() {
+        stopTunnel()
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        stopTunnel()
+        super.onDestroy()
+    }
+
+    private suspend fun startTunnel() {
+        stopTunnelResources()
+        TunnelState.status.value = StatusState("Проверка...", "")
+        TunnelState.isRunning.value = true
+        createNotificationChannel()
+        val notification = buildNotification()
+        startForeground(
+            NOTIFICATION_ID,
+            notification,
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        )
+
+        val builder = Builder()
+            .setSession("Squid Proxy")
+            .setMtu(1500)
+            .addAddress("10.8.0.2", 32)
+            .addRoute("0.0.0.0", 0)
+            .allowFamily(OsConstants.AF_INET)
+        builder.addDisallowedApplication(packageName)
+
+        for (token in settings.noProxy.split(',', ' ', '\n', '\r', '\t')) {
+            val record = token.trim()
+            if (record.isEmpty() || record.contains(':') || !record.contains('/')) continue
+            val parts = record.split('/')
+            if (parts.size != 2) continue
+            val ipText = parts[0]
+            val prefix = parts[1].toIntOrNull()
+            if (prefix !in 0..32) continue
+            val prefixValue = prefix ?: continue
+            val ip = ProxyBridge.parseLiteralIPv4(ipText)
+            if (ip is Inet4Address) {
+                try {
+                    builder.excludeRoute(android.net.IpPrefix(ip, prefixValue))
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        pfd = try {
+            builder.establish()
+        } catch (_: Exception) {
+            TunnelState.status.value = StatusState("Нет связи с прокси", "Не удалось запустить VPN")
+            TunnelState.isRunning.value = false
+            null
+        }
+        val descriptor = pfd ?: return
+
+        socksServer = try {
+            ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        } catch (_: Exception) {
+            TunnelState.status.value = StatusState("Нет связи с прокси", "Не удалось запустить локальный мост")
+            TunnelState.isRunning.value = false
+            null
+        }
+        val server = socksServer ?: return
+        pool = Executors.newCachedThreadPool()
+        val clientPool = pool!!
+
+        val config = File(cacheDir, "hev-socks5-tunnel.yaml")
+        config.writeText(
+            "tunnel:\n" +
+                "  mtu: 1500\n" +
+                "  ipv4: 10.8.0.2\n" +
+                "socks5:\n" +
+                "  address: 127.0.0.1\n" +
+                "  port: ${server.localPort}\n",
+            Charsets.UTF_8
+        )
+
+        clientPool.execute {
+            startNativeTunnel(config.absolutePath, descriptor.detachFd())
+        }
+
+        clientPool.execute {
+            while (!server.isClosed) {
+                try {
+                    val client = server.accept()
+                    clientPool.execute { handleSocksClient(client) }
+                } catch (_: Exception) {
+                    break
+                }
+            }
+        }
+
+        registerNetworkCallback()
+        runHealthCheck()
+        healthJob = scope.launch {
+            while (isActive && TunnelState.isRunning.value) {
+                delay(15_000)
+                runHealthCheck()
+            }
+        }
+    }
+
+    private fun stopTunnel() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopTunnelResources()
+    }
+
+    private fun stopTunnelResources() {
+        healthJob?.cancel()
+        healthJob = null
+        networkCallback?.let {
+            (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it)
+        }
+        networkCallback = null
+        pool?.shutdownNow()
+        pool = null
+        socksServer?.close()
+        socksServer = null
+        pfd?.close()
+        pfd = null
+        stopNativeTunnel()
+        TunnelState.status.value = StatusState("Отключено", "")
+        TunnelState.isRunning.value = false
+    }
+
+    private fun createNotificationChannel() {
+        val manager = getSystemService(NotificationManager::class.java)
+        val channel = NotificationChannel(
+            "squid_vpn_channel",
+            "Squid Proxy",
+            NotificationManager.IMPORTANCE_LOW
+        )
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun buildNotification(): Notification {
+        val stopIntent = Intent(this, ProxyVpnService::class.java).setAction(ACTION_STOP)
+        val pending = PendingIntent.getService(
+            this,
+            0,
+            stopIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(this, "squid_vpn_channel")
+            .setSmallIcon(R.drawable.ic_vpn)
+            .setContentTitle("Squid Proxy")
+            .setContentText("VPN-туннель активен")
+            .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .addAction(R.drawable.ic_vpn, "Отключить", pending)
+            .build()
+    }
+
+    private fun registerNetworkCallback() {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                runHealthCheck()
+            }
+
+            override fun onLost(network: Network) {
+                if (TunnelState.isRunning.value) {
+                    runHealthCheck()
+                }
+            }
+        }
+        try {
+            manager.registerNetworkCallback(
+                NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build(),
+                callback
+            )
+            networkCallback = callback
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun runHealthCheck() {
+        scope.launch {
+            val result = ProxyBridge.healthCheck(this@ProxyVpnService, settings)
+            val reason = if (result == "Нет связи с прокси") "Нет связи с прокси" else ""
+            TunnelState.status.value = StatusState(result, reason)
+        }
+    }
+
+    private fun handleSocksClient(client: Socket) {
+        client.soTimeout = 60_000
+        try {
+            val input = client.getInputStream()
+            val output = client.getOutputStream()
+            val hello = ByteArray(2)
+            if (readExactly(input, hello) != 2 || hello[0].toInt() != 5) return
+            val methodCount = hello[1].toInt() and 0xff
+            val methods = ByteArray(methodCount)
+            if (readExactly(input, methods) != methodCount) return
+            output.write(byteArrayOf(5, 0))
+            output.flush()
+
+            val header = ByteArray(4)
+            if (readExactly(input, header) != 4 || header[0].toInt() != 5 ||
+                header[1].toInt() != 1
+            ) return
+            val atyp = header[3].toInt() and 0xff
+            val host: String
+            val destination: InetAddress
+            when (atyp) {
+                0x01 -> {
+                    val bytes = ByteArray(4)
+                    if (readExactly(input, bytes) != 4) return
+                    destination = InetAddress.getByAddress(bytes)
+                    if (destination !is Inet4Address) return
+                    host = destination.hostAddress ?: return
+                }
+                0x03 -> {
+                    val lengthByte = input.read()
+                    if (lengthByte <= 0) return
+                    val bytes = ByteArray(lengthByte)
+                    if (readExactly(input, bytes) != lengthByte) return
+                    host = String(bytes, Charsets.US_ASCII)
+                    destination = ProxyBridge.resolveIPv4(host) ?: return
+                }
+                else -> {
+                    output.write(byteArrayOf(5, 8, 0, 1, 0, 0, 0, 0, 0, 0))
+                    output.flush()
+                    return
+                }
+            }
+            val portBytes = ByteArray(2)
+            if (readExactly(input, portBytes) != 2) return
+            val port = ((portBytes[0].toInt() and 0xff) shl 8) or (portBytes[1].toInt() and 0xff)
+            output.write(byteArrayOf(5, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+            output.flush()
+
+            routeTcp(client, input, output, host, destination, port)
+        } catch (_: Exception) {
+        } finally {
+            try {
+                client.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun routeTcp(
+        client: Socket,
+        input: InputStream,
+        output: OutputStream,
+        host: String,
+        destination: InetAddress,
+        port: Int
+    ) {
+        val noProxy = ProxyBridge.isNoProxy(settings.noProxy, host, destination)
+        if (noProxy || port != 80 && port != 443) {
+            openDirect(client, input, output, host, destination, port)
+            return
+        }
+        if (port == 80) {
+            handleHttpProxy(client, input, output, host, destination)
+        } else {
+            handleHttpsProxy(client, input, output, host, destination)
+        }
+    }
+
+    private fun openDirect(
+        client: Socket,
+        input: InputStream,
+        output: OutputStream,
+        host: String,
+        destination: InetAddress,
+        port: Int
+    ) {
+        val upstream = ProxyBridge.socketFor(this, destination.hostAddress ?: host, port)
+            ?: return
+        ProxyBridge.copyBidirectional(client, upstream)
+    }
+
+    private fun handleHttpProxy(
+        client: Socket,
+        input: java.io.InputStream,
+        output: java.io.OutputStream,
+        host: String,
+        destination: InetAddress
+    ) {
+        val headers = ProxyBridge.readHttpHeaders(input)
+        val headerHost = ProxyBridge.extractHost(headers) ?: host
+        if (ProxyBridge.isNoProxy(settings.noProxy, headerHost, destination)) {
+            openDirectWithInitial(client, input, output, headerHost, destination, 80, headers)
+            return
+        }
+        val upstream = connectProxySocket(80)
+        if (upstream == null) return
+        try {
+            upstream.soTimeout = 60_000
+            val rewritten = rewriteHttp(headers, headerHost)
+            upstream.getOutputStream().write(rewritten)
+            upstream.getOutputStream().flush()
+            ProxyBridge.copyBidirectional(upstream, client)
+        } finally {
+            upstream.close()
+        }
+    }
+
+    private fun handleHttpsProxy(
+        client: Socket,
+        input: java.io.InputStream,
+        output: java.io.OutputStream,
+        host: String,
+        destination: InetAddress
+    ) {
+        val hello = ProxyBridge.readTlsClientHello(input) ?: return
+        val sni = ProxyBridge.extractSni(hello)
+        val targetHost = sni ?: host
+        val targetAddress = if (ProxyBridge.resolveIPv4(targetHost) != null)
+            ProxyBridge.resolveIPv4(targetHost) else destination
+        if (targetAddress != null && ProxyBridge.isNoProxy(settings.noProxy, targetHost, targetAddress)) {
+            openDirectWithInitial(client, input, output, targetHost, targetAddress, 443, hello)
+            return
+        }
+        val upstream = connectProxySocket(443)
+        if (upstream == null) return
+        try {
+            upstream.soTimeout = 60_000
+            val authorization = ProxyBridge.basicAuthorization(settings.username, settings.password)
+            upstream.getOutputStream().write(
+                ("CONNECT $targetHost:443 HTTP/1.1\r\n" +
+                    "Host: $targetHost:443\r\n" +
+                    "Proxy-Authorization: Basic $authorization\r\n" +
+                    "Proxy-Connection: keep-alive\r\n\r\n").toByteArray(Charsets.US_ASCII)
+            )
+            upstream.getOutputStream().flush()
+            val status = BufferedReader(upstream.getInputStream().reader(Charsets.ISO_8859_1)).readLine()
+            val code = status?.split(' ')?.getOrNull(1)?.toIntOrNull()
+            if (code != 200) return
+            upstream.getOutputStream().write(hello)
+            upstream.getOutputStream().flush()
+            ProxyBridge.copyBidirectional(upstream, client)
+        } finally {
+            upstream.close()
+        }
+    }
+
+    private fun openDirectWithInitial(
+        client: Socket,
+        input: java.io.InputStream,
+        output: java.io.OutputStream,
+        host: String,
+        destination: InetAddress,
+        port: Int,
+        initial: ByteArray
+    ) {
+        val upstream = ProxyBridge.socketFor(this, destination.hostAddress ?: host, port) ?: return
+        try {
+            upstream.getOutputStream().write(initial)
+            upstream.getOutputStream().flush()
+            ProxyBridge.copyBidirectional(upstream, client)
+        } finally {
+            upstream.close()
+        }
+    }
+
+    private fun connectProxySocket(portHint: Int): java.net.Socket? =
+        if (settings.protocol == "HTTPS") {
+            ProxyBridge.sslSocketFor(this, settings.host, settings.port)
+        } else {
+            ProxyBridge.socketFor(this, settings.host, settings.port)
+        }
+
+    private fun rewriteHttp(headers: ByteArray, host: String): ByteArray {
+        val text = String(headers, Charsets.ISO_8859_1)
+        val lines = text.replace("\r\n", "\n").split('\n')
+        val result = StringBuilder()
+        val start = lines.firstOrNull().orEmpty()
+        val parts = start.split(' ')
+        val method = parts.firstOrNull() ?: "GET"
+        val path = parts.getOrNull(1) ?: "/"
+        val finalPath = if (path.startsWith("http://")) {
+            val uri = java.net.URI(path)
+            uri.rawPath.ifEmpty { "/" } +
+                if (uri.rawQuery != null) "?${uri.rawQuery}" else ""
+        } else path
+        result.append("$method http://$host$finalPath HTTP/1.1\r\n")
+        val authorization = ProxyBridge.basicAuthorization(settings.username, settings.password)
+        for (line in lines.drop(1)) {
+            if (line.isBlank()) continue
+            val name = line.substringBefore(':').trim()
+            if (!name.equals("Proxy-Authorization", true) &&
+                !name.equals("Connection", true) &&
+                !name.equals("Proxy-Connection", true)
+            ) {
+                result.append(line).append("\r\n")
+            }
+        }
+        result.append("Proxy-Authorization: Basic $authorization\r\n")
+        result.append("Connection: close\r\n")
+        result.append("Proxy-Connection: close\r\n")
+        result.append("\r\n")
+        return result.toString().toByteArray(Charsets.ISO_8859_1)
+    }
+
+    private fun readExactly(input: java.io.InputStream, bytes: ByteArray): Int {
+        var read = 0
+        while (read < bytes.size) {
+            val count = input.read(bytes, read, bytes.size - read)
+            if (count <= 0) break
+            read += count
+        }
+        return read
+    }
+
+    private fun startNativeTunnel(configPath: String, fd: Int) {
+        try {
+            val type = Class.forName("hev.htproxy.TProxyService")
+            val method = type.methods.firstOrNull {
+                it.name == "TProxyStartService" &&
+                    it.parameterTypes.size == 2 &&
+                    it.parameterTypes[0] == String::class.java &&
+                    it.parameterTypes[1] == Int::class.javaPrimitiveType
+            }
+            if (method == null) {
+                TunnelState.status.value = StatusState("Нет связи с прокси", "hev-socks5-tunnel.aar не найден")
+            } else {
+                val result = method.invoke(null, configPath, fd) as? Int ?: -1
+                if (result != 0) {
+                    TunnelState.status.value = StatusState("Нет связи с прокси", "Не удалось запустить туннель")
+                }
+            }
+        } catch (_: Throwable) {
+            TunnelState.status.value = StatusState("Нет связи с прокси", "hev-socks5-tunnel.aar не найден")
+        }
+    }
+
+    private fun stopNativeTunnel() {
+        try {
+            val type = Class.forName("hev.htproxy.TProxyService")
+            val method = type.methods.firstOrNull {
+                it.name == "TProxyStopService" && it.parameterTypes.isEmpty()
+            }
+            method?.invoke(null)
+        } catch (_: Throwable) {
+        }
+    }
+}

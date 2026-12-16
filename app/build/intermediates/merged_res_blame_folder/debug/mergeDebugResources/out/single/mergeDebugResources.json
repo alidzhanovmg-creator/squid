@@ -1,0 +1,10 @@
+[
+    {
+        "merged": "ru.local.squidproxy.app-debug-49:/drawable_ic_vpn.xml.flat",
+        "source": "ru.local.squidproxy.app-main-51:/drawable/ic_vpn.xml"
+    },
+    {
+        "merged": "ru.local.squidproxy.app-debug-49:/xml_data_extraction_rules.xml.flat",
+        "source": "ru.local.squidproxy.app-main-51:/xml/data_extraction_rules.xml"
+    }
+]
