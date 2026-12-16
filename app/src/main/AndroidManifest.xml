@@ -8,7 +8,9 @@
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        android:label="Squid Proxy"
+        android:icon="@mipmap/ic_launcher"
+        android:label="Shmel Proxy"
+        android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.SquidProxy">
         <activity
             android:name=".MainActivity"

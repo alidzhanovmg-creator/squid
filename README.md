@@ -1,4 +1,4 @@
-# Squid Proxy
+# Shmel Proxy
 
 Минимальный Android-клиент для маршрутизации HTTP/HTTPS-трафика через Squid-прокси.
 
@@ -11,6 +11,8 @@ export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 export PATH="$JAVA_HOME/bin:$PATH"
 ./gradlew assembleDebug
 ```
+
+Готовый APK находится в `app/build/outputs/apk/debug/Shmel Proxy.apk`.
 
 Для локальной сборки создайте `local.properties`:
 

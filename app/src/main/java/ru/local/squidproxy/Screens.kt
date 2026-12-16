@@ -20,8 +20,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val VPN_REQUEST_CODE = 1001
 
@@ -31,18 +36,28 @@ fun startVpnService(context: Context) {
 }
 
 fun stopVpnService(context: Context) {
-    context.stopService(Intent(context, ProxyVpnService::class.java))
+    val intent = Intent(context, ProxyVpnService::class.java)
+        .setAction(ProxyVpnService.ACTION_STOP)
+    context.startService(intent)
+}
+
+suspend fun stopVpnServiceAndWait(context: Context) = coroutineScope {
+    val stopped = async(start = CoroutineStart.UNDISPATCHED) {
+        TunnelState.stopCompleted.first()
+    }
+    stopVpnService(context)
+    if (withTimeoutOrNull(15_000) { stopped.await() } == null) {
+        throw IllegalStateException("VPN shutdown timed out")
+    }
 }
 
 @Composable
 fun MainScreen(onOpenSettings: () -> Unit, activity: Activity) {
     val state by TunnelState.status.collectAsStateWithLifecycle()
+    val isRunning by TunnelState.isRunning.collectAsStateWithLifecycle()
     val context = activity
     val scope = rememberCoroutineScope()
-    val active = remember { mutableStateOf(state.status != "Отключено") }
-    LaunchedEffect(state.status) {
-        active.value = state.status != "Отключено"
-    }
+    var exitError by remember { mutableStateOf("") }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -63,7 +78,7 @@ fun MainScreen(onOpenSettings: () -> Unit, activity: Activity) {
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            val isOff = state.status == "Отключено"
+            val isOff = !isRunning
             Button(
                 onClick = {
                     if (isOff) {
@@ -87,6 +102,30 @@ fun MainScreen(onOpenSettings: () -> Unit, activity: Activity) {
                 modifier = Modifier.widthIn(min = 220.dp)
             ) {
                 Text(if (isOff) "Подключить" else "Отключить")
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        exitError = ""
+                        try {
+                            stopVpnServiceAndWait(activity)
+                            activity.finishAndRemoveTask()
+                        } catch (exception: CancellationException) {
+                            throw exception
+                        } catch (exception: Exception) {
+                            Log.e("MainScreen", "Failed to stop VPN before exit", exception)
+                            exitError = "Не удалось отключить VPN. Приложение осталось открытым."
+                        }
+                    }
+                },
+                modifier = Modifier.widthIn(min = 220.dp)
+            ) {
+                Text("Выйти из приложения")
+            }
+            if (exitError.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(exitError, color = MaterialTheme.colorScheme.error)
             }
             if (state.reason.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))

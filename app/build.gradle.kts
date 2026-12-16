@@ -1,3 +1,5 @@
+import com.android.build.gradle.api.ApkVariantOutput
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -22,6 +24,12 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+        }
+    }
+
+    applicationVariants.all {
+        outputs.all {
+            (this as ApkVariantOutput).outputFileName = "Shmel Proxy.apk"
         }
     }
 

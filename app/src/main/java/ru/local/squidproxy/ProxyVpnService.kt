@@ -16,8 +16,10 @@ import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.system.OsConstants
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.BufferedReader
@@ -37,6 +39,7 @@ data class StatusState(
 object TunnelState {
     val status = MutableStateFlow(StatusState())
     val isRunning = MutableStateFlow(false)
+    val stopCompleted = MutableSharedFlow<Unit>()
 }
 
 class ProxyVpnService : VpnService() {
@@ -52,14 +55,35 @@ class ProxyVpnService : VpnService() {
     private var healthJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var settings = ProxySettings()
+    private var terminalFailure: StatusState? = null
+    @Volatile private var stopRequested = false
+    private var startJob: Job? = null
+    private var stopJob: Job? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            stopSelf()
+            if (stopJob?.isActive == true) return START_NOT_STICKY
+            stopRequested = true
+            val pendingStart = startJob
+            pendingStart?.cancel()
+            stopJob = scope.launch {
+                pendingStart?.join()
+                stopTunnelResources()
+                withContext(Dispatchers.Main.immediate) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                }
+                TunnelState.stopCompleted.emit(Unit)
+                withContext(Dispatchers.Main.immediate) {
+                    stopSelf()
+                }
+            }
             return START_NOT_STICKY
         }
-        scope.launch {
+        stopRequested = false
+        startJob?.cancel()
+        startJob = scope.launch {
             settings = SettingsStore.load(applicationContext)
+            currentCoroutineContext().ensureActive()
             startTunnel()
         }
         return START_NOT_STICKY
@@ -68,12 +92,20 @@ class ProxyVpnService : VpnService() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onRevoke() {
+        stopRequested = true
+        startJob?.cancel()
         stopTunnel()
         super.onRevoke()
     }
 
     override fun onDestroy() {
+        val failure = terminalFailure
         stopTunnel()
+        failure?.let {
+            TunnelState.status.value = it
+            TunnelState.isRunning.value = false
+        }
+        scope.cancel()
         super.onDestroy()
     }
 
@@ -89,12 +121,24 @@ class ProxyVpnService : VpnService() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         )
 
+        val healthCheck = ProxyBridge.healthCheck(settings)
+        currentCoroutineContext().ensureActive()
+        if (stopRequested) {
+            stopTunnel()
+            return
+        }
+        if (healthCheck.status != "Подключено") {
+            stopTunnelAfterFailure(healthCheck)
+            return
+        }
+
         val builder = Builder()
-            .setSession("Squid Proxy")
+            .setSession("Shmel Proxy")
             .setMtu(1500)
             .addAddress("10.8.0.2", 32)
             .addRoute("0.0.0.0", 0)
             .allowFamily(OsConstants.AF_INET)
+        // The app's proxy connections must use the underlying network, not feed back into its VPN.
         builder.addDisallowedApplication(packageName)
 
         for (token in settings.noProxy.split(',', ' ', '\n', '\r', '\t')) {
@@ -115,21 +159,45 @@ class ProxyVpnService : VpnService() {
             }
         }
 
-        pfd = try {
+        val established = try {
             builder.establish()
         } catch (_: Exception) {
-            TunnelState.status.value = StatusState("Нет связи с прокси", "Не удалось запустить VPN")
-            TunnelState.isRunning.value = false
-            null
+            stopTunnelAfterFailure(
+                ProxyHealthCheckResult("Нет связи с прокси", "Не удалось запустить VPN")
+            )
+            return
         }
-        val descriptor = pfd ?: return
+        if (established == null) {
+            stopTunnelAfterFailure(
+                ProxyHealthCheckResult("Нет связи с прокси", "Не удалось создать VPN-интерфейс")
+            )
+            return
+        }
+        val coroutineContext = currentCoroutineContext()
+        if (!coroutineContext.isActive || stopRequested) {
+            established.close()
+            return
+        }
+        pfd = established
+        if (stopRequested) {
+            stopTunnel()
+            return
+        }
 
         socksServer = try {
             ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         } catch (_: Exception) {
-            TunnelState.status.value = StatusState("Нет связи с прокси", "Не удалось запустить локальный мост")
-            TunnelState.isRunning.value = false
+            stopTunnelAfterFailure(
+                ProxyHealthCheckResult(
+                    "Нет связи с прокси",
+                    "Не удалось запустить локальный мост"
+                )
+            )
             null
+        }
+        if (stopRequested) {
+            stopTunnel()
+            return
         }
         val server = socksServer ?: return
         pool = Executors.newCachedThreadPool()
@@ -146,8 +214,16 @@ class ProxyVpnService : VpnService() {
             Charsets.UTF_8
         )
 
-        clientPool.execute {
-            startNativeTunnel(config.absolutePath, descriptor.detachFd())
+        if (stopRequested) {
+            stopTunnel()
+            return
+        }
+        TunnelState.isRunning.value = true
+        startNativeTunnel(config.absolutePath, established.detachFd())
+        currentCoroutineContext().ensureActive()
+        if (stopRequested || !TunnelState.isRunning.value) {
+            stopTunnel()
+            return
         }
 
         clientPool.execute {
@@ -161,6 +237,7 @@ class ProxyVpnService : VpnService() {
             }
         }
 
+        if (!TunnelState.isRunning.value) return
         registerNetworkCallback()
         runHealthCheck()
         healthJob = scope.launch {
@@ -174,6 +251,16 @@ class ProxyVpnService : VpnService() {
     private fun stopTunnel() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopTunnelResources()
+    }
+
+    private fun stopTunnelAfterFailure(result: ProxyHealthCheckResult) {
+        val failure = StatusState(result.status, result.reason)
+        stopRequested = true
+        terminalFailure = failure
+        stopTunnel()
+        TunnelState.status.value = failure
+        TunnelState.isRunning.value = false
+        stopSelf()
     }
 
     private fun stopTunnelResources() {
@@ -198,7 +285,7 @@ class ProxyVpnService : VpnService() {
         val manager = getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(
             "squid_vpn_channel",
-            "Squid Proxy",
+            "Shmel Proxy",
             NotificationManager.IMPORTANCE_LOW
         )
         manager.createNotificationChannel(channel)
@@ -214,7 +301,7 @@ class ProxyVpnService : VpnService() {
         )
         return NotificationCompat.Builder(this, "squid_vpn_channel")
             .setSmallIcon(R.drawable.ic_vpn)
-            .setContentTitle("Squid Proxy")
+            .setContentTitle("Shmel Proxy")
             .setContentText("VPN-туннель активен")
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -249,7 +336,13 @@ class ProxyVpnService : VpnService() {
 
     private fun runHealthCheck() {
         scope.launch {
-            val result = ProxyBridge.healthCheck(this@ProxyVpnService, settings)
+            if (stopRequested || !TunnelState.isRunning.value) return@launch
+            val result = ProxyBridge.healthCheck(settings)
+            if (stopRequested || !TunnelState.isRunning.value) return@launch
+            if (result.status != "Подключено") {
+                stopTunnelAfterFailure(result)
+                return@launch
+            }
             TunnelState.status.value = StatusState(result.status, result.reason)
         }
     }
@@ -340,7 +433,7 @@ class ProxyVpnService : VpnService() {
         destination: InetAddress,
         port: Int
     ) {
-        val upstream = ProxyBridge.socketFor(this, destination.hostAddress ?: host, port)
+        val upstream = ProxyBridge.socketFor(destination.hostAddress ?: host, port)
             ?: return
         ProxyBridge.copyBidirectional(client, upstream)
     }
@@ -419,7 +512,7 @@ class ProxyVpnService : VpnService() {
         port: Int,
         initial: ByteArray
     ) {
-        val upstream = ProxyBridge.socketFor(this, destination.hostAddress ?: host, port) ?: return
+        val upstream = ProxyBridge.socketFor(destination.hostAddress ?: host, port) ?: return
         try {
             upstream.getOutputStream().write(initial)
             upstream.getOutputStream().flush()
@@ -431,9 +524,9 @@ class ProxyVpnService : VpnService() {
 
     private fun connectProxySocket(portHint: Int): java.net.Socket? =
         if (settings.protocol == "HTTPS") {
-            ProxyBridge.sslSocketFor(this, settings.host, settings.port)
+            ProxyBridge.sslSocketFor(settings.host, settings.port)
         } else {
-            ProxyBridge.socketFor(this, settings.host, settings.port)
+            ProxyBridge.socketFor(settings.host, settings.port)
         }
 
     private fun rewriteHttp(headers: ByteArray, host: String): ByteArray {
@@ -488,15 +581,21 @@ class ProxyVpnService : VpnService() {
                     it.parameterTypes[1] == Int::class.javaPrimitiveType
             }
             if (method == null) {
-                TunnelState.status.value = StatusState("Нет связи с прокси", "hev-socks5-tunnel.aar не найден")
+                stopTunnelAfterFailure(
+                    ProxyHealthCheckResult("Нет связи с прокси", "hev-socks5-tunnel.aar не найден")
+                )
             } else {
                 val started = method.invoke(null, configPath, fd) as? Boolean ?: false
                 if (!started) {
-                    TunnelState.status.value = StatusState("Нет связи с прокси", "Не удалось запустить туннель")
+                    stopTunnelAfterFailure(
+                        ProxyHealthCheckResult("Нет связи с прокси", "Не удалось запустить туннель")
+                    )
                 }
             }
         } catch (_: Throwable) {
-            TunnelState.status.value = StatusState("Нет связи с прокси", "hev-socks5-tunnel.aar не найден")
+            stopTunnelAfterFailure(
+                ProxyHealthCheckResult("Нет связи с прокси", "hev-socks5-tunnel.aar не найден")
+            )
         }
     }
 
@@ -506,8 +605,12 @@ class ProxyVpnService : VpnService() {
             val method = type.methods.firstOrNull {
                 it.name == "TProxyStopService" && it.parameterTypes.isEmpty()
             }
-            method?.invoke(null)
-        } catch (_: Throwable) {
+            val stopped = method?.invoke(null) as? Boolean
+            if (stopped != true) {
+                Log.e("ProxyVpnService", "Native tunnel did not confirm shutdown")
+            }
+        } catch (exception: Exception) {
+            Log.e("ProxyVpnService", "Failed to stop native tunnel", exception)
         }
     }
 }

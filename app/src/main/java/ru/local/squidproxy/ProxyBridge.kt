@@ -1,13 +1,12 @@
 package ru.local.squidproxy
 
-import android.net.VpnService
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
-import java.io.IOException
 import javax.net.ssl.SSLParameters
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -20,7 +19,6 @@ data class ProxyHealthCheckResult(
 
 object ProxyBridge {
     fun socketFor(
-        vpnService: VpnService,
         host: String,
         port: Int,
         timeoutMs: Int = 5_000
@@ -28,14 +26,9 @@ object ProxyBridge {
         val ipv4 = resolveIPv4(host) ?: return null
         val raw = Socket()
         return try {
-            if (!vpnService.protect(raw)) {
-                raw.close()
-                null
-            } else {
-                raw.tcpNoDelay = true
-                raw.connect(InetSocketAddress(ipv4, port), timeoutMs)
-                raw
-            }
+            raw.tcpNoDelay = true
+            raw.connect(InetSocketAddress(ipv4, port), timeoutMs)
+            raw
         } catch (_: Exception) {
             raw.close()
             null
@@ -43,12 +36,11 @@ object ProxyBridge {
     }
 
     fun sslSocketFor(
-        vpnService: VpnService,
         host: String,
         port: Int,
         timeoutMs: Int = 5_000
     ): SSLSocket? {
-        val raw = socketFor(vpnService, host, port, timeoutMs) ?: return null
+        val raw = socketFor(host, port, timeoutMs) ?: return null
         return try {
             val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                 .createSocket(raw, host, port, true) as SSLSocket
@@ -67,7 +59,7 @@ object ProxyBridge {
         }
     }
 
-    fun healthCheck(vpnService: VpnService, settings: ProxySettings): ProxyHealthCheckResult {
+    fun healthCheck(settings: ProxySettings): ProxyHealthCheckResult {
         val address = resolveIPv4(settings.host)
             ?: return ProxyHealthCheckResult(
                 "Нет связи с прокси",
@@ -77,9 +69,6 @@ object ProxyBridge {
         return try {
             val raw = Socket()
             socket = raw
-            if (!vpnService.protect(raw)) {
-                throw IOException("Не удалось направить соединение к прокси вне VPN-туннеля")
-            }
             raw.tcpNoDelay = true
             raw.connect(InetSocketAddress(address, settings.port), 5_000)
 
