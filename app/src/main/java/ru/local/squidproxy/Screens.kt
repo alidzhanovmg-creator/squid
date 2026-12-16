@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,6 +20,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private const val VPN_REQUEST_CODE = 1001
@@ -237,8 +239,12 @@ fun SettingsScreen(onSaved: () -> Unit) {
                             val vpnRunning = TunnelState.isRunning.value
                             if (vpnRunning) startVpnService(context)
                             onSaved()
-                        } catch (_: Exception) {
-                            error = "Не удалось сохранить настройки"
+                        } catch (exception: CancellationException) {
+                            throw exception
+                        } catch (exception: Exception) {
+                            Log.e("SettingsScreen", "Failed to save proxy settings", exception)
+                            val detail = exception.localizedMessage ?: exception.javaClass.simpleName
+                            error = "Не удалось сохранить настройки: $detail"
                         }
                     }
                 }

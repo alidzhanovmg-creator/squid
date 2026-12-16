@@ -12,7 +12,9 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 data class ProxySettings(
@@ -29,7 +31,6 @@ private val ENCRYPTED_SETTINGS = stringPreferencesKey("encrypted_settings")
 
 object SettingsStore {
     private const val KEY_ALIAS = "squid_proxy_aes_key"
-    private val androidKeyStore: KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
     suspend fun load(context: Context): ProxySettings {
         val encoded = context.settingsDataStore.data.first()[ENCRYPTED_SETTINGS]
@@ -65,7 +66,7 @@ object SettingsStore {
         }
     }
 
-    suspend fun save(context: Context, settings: ProxySettings) {
+    suspend fun save(context: Context, settings: ProxySettings) = withContext(Dispatchers.IO) {
         val json = JSONObject()
             .put("protocol", settings.protocol)
             .put("host", settings.host)
@@ -73,9 +74,9 @@ object SettingsStore {
             .put("username", settings.username)
             .put("password", settings.password)
             .put("noProxy", settings.noProxy)
-        val iv = java.security.SecureRandom().generateSeed(12)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, getKey(), GCMParameterSpec(128, iv))
+        cipher.init(Cipher.ENCRYPT_MODE, getKey())
+        val iv = cipher.iv ?: throw GeneralSecurityException("Android Keystore did not provide an IV")
         val ciphertext = cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
         val encoded = Base64.encodeToString(iv + ciphertext, Base64.NO_WRAP)
         context.settingsDataStore.edit { preferences ->
@@ -90,6 +91,7 @@ object SettingsStore {
     }
 
     private fun getKey(): SecretKey {
+        val androidKeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val existing = androidKeyStore.getKey(KEY_ALIAS, null) as? SecretKey
         if (existing != null) return existing
         val keyGenerator = KeyGenerator.getInstance("AES", "AndroidKeyStore")
