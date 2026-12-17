@@ -11,16 +11,29 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 class ProxyQuickSettingsTileService : TileService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var stateJob: Job? = null
 
     override fun onStartListening() {
         super.onStartListening()
         updateTileState()
+        stateJob?.cancel()
+        stateJob = serviceScope.launch {
+            TunnelState.isRunning.collect(::updateTileState)
+        }
+    }
+
+    override fun onStopListening() {
+        stateJob?.cancel()
+        stateJob = null
+        super.onStopListening()
     }
 
     override fun onClick() {
@@ -54,6 +67,7 @@ class ProxyQuickSettingsTileService : TileService() {
     }
 
     override fun onDestroy() {
+        stateJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -71,9 +85,8 @@ class ProxyQuickSettingsTileService : TileService() {
         startActivityAndCollapse(pendingIntent)
     }
 
-    private fun updateTileState() {
+    private fun updateTileState(isRunning: Boolean = TunnelState.isRunning.value) {
         val tile = qsTile ?: return
-        val isRunning = TunnelState.isRunning.value
         tile.state = if (isRunning) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = "Shmel Proxy"
         tile.subtitle = if (isRunning) "VPN включён" else "VPN выключен"
