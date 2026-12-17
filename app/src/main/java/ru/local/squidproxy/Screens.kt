@@ -45,6 +45,12 @@ import java.io.FileOutputStream
 private const val VPN_REQUEST_CODE = 1001
 private const val INSTALLED_APPS_CACHE_FILE = "installed_apps_cache.json"
 
+private fun proxyConfigFileName(host: String, username: String): String {
+    val serverName = host.trim().replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim()
+    val userName = username.trim().replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim()
+    return "${serverName.ifEmpty { "proxy" }} - ${userName.ifEmpty { "user" }}.json"
+}
+
 internal data class SelectableApp(
     val packageName: String,
     val label: String
@@ -616,7 +622,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                         )
                         error = ""
                         fileMessage = ""
-                        exportLauncher.launch("squid-proxy-config.json")
+                        exportLauncher.launch(proxyConfigFileName(host, username))
                     }
                 },
                 enabled = loaded,
