@@ -39,5 +39,15 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="vpn_http_proxy_tunnel" />
         </service>
+        <service
+            android:name=".ProxyQuickSettingsTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_vpn"
+            android:label="Shmel Proxy"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

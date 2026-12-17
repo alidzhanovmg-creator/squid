@@ -1,6 +1,5 @@
 package ru.local.squidproxy
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
@@ -42,7 +41,6 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 
-private const val VPN_REQUEST_CODE = 1001
 private const val INSTALLED_APPS_CACHE_FILE = "installed_apps_cache.json"
 
 private fun proxyConfigFileName(host: String, username: String): String {
@@ -194,7 +192,7 @@ suspend fun stopVpnServiceAndWait(context: Context) = coroutineScope {
 }
 
 @Composable
-fun MainScreen(onOpenSettings: () -> Unit, activity: Activity) {
+fun MainScreen(onOpenSettings: () -> Unit, activity: MainActivity) {
     val state by TunnelState.status.collectAsStateWithLifecycle()
     val isRunning by TunnelState.isRunning.collectAsStateWithLifecycle()
     val context = activity
@@ -232,7 +230,7 @@ fun MainScreen(onOpenSettings: () -> Unit, activity: Activity) {
                             }
                             val prepareIntent = VpnService.prepare(activity)
                             if (prepareIntent != null) {
-                                activity.startActivityForResult(prepareIntent, VPN_REQUEST_CODE)
+                                activity.requestVpnPermission(prepareIntent)
                             } else {
                                 startVpnService(activity)
                             }
@@ -295,7 +293,7 @@ private fun StatusDot(status: String) {
         "Подключено" -> Color(0xFF2E7D32)
         "Проверка..." -> Color(0xFFF9A825)
         "Ошибка авторизации (407)", "Нет связи с прокси",
-        "Ошибка настроек приложений" -> Color(0xFFC62828)
+        "Ошибка настроек приложений", "Ошибка запуска VPN" -> Color(0xFFC62828)
         else -> if (status.startsWith("Ошибка прокси")) Color(0xFFC62828) else Color(0xFF757575)
     }
     Spacer(

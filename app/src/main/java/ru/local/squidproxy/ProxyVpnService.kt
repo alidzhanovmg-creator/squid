@@ -110,6 +110,7 @@ class ProxyVpnService : VpnService() {
         stopTunnelResources()
         TunnelState.status.value = StatusState("Проверка...", "")
         TunnelState.isRunning.value = true
+        ProxyQuickSettingsTileService.requestUpdate(this)
         createNotificationChannel()
         val notification = buildNotification()
         startForeground(
@@ -322,6 +323,7 @@ class ProxyVpnService : VpnService() {
         pfd = null
         TunnelState.status.value = StatusState("Отключено", "")
         TunnelState.isRunning.value = false
+        ProxyQuickSettingsTileService.requestUpdate(this)
     }
 
     private fun createNotificationChannel() {
