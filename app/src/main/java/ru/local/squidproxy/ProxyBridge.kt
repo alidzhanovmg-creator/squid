@@ -100,15 +100,17 @@ object ProxyBridge {
 
             val connectedSocket = socket ?: throw IOException("Не удалось открыть соединение с прокси")
             connectedSocket.soTimeout = 5_000
-            val authorization = basicAuthorization(settings.username, settings.password)
+            val request = buildString {
+                append("CONNECT $HEALTHCHECK_TARGET HTTP/1.1\r\n")
+                append("Host: $HEALTHCHECK_TARGET\r\n")
+                authorizationHeader(settings.username, settings.password)?.let {
+                    append("$it\r\n")
+                }
+                append("Proxy-Connection: close\r\n")
+                append("Connection: close\r\n\r\n")
+            }
             connectedSocket.getOutputStream().apply {
-                write(
-                    ("CONNECT $HEALTHCHECK_TARGET HTTP/1.1\r\n" +
-                        "Host: $HEALTHCHECK_TARGET\r\n" +
-                        "Proxy-Authorization: Basic $authorization\r\n" +
-                        "Proxy-Connection: close\r\n" +
-                        "Connection: close\r\n\r\n").toByteArray(Charsets.US_ASCII)
-                )
+                write(request.toByteArray(Charsets.US_ASCII))
                 flush()
             }
             val statusLine = connectedSocket.getInputStream().bufferedReader(Charsets.US_ASCII).readLine()
@@ -167,6 +169,13 @@ object ProxyBridge {
             "$username:$password".toByteArray(Charsets.UTF_8),
             android.util.Base64.NO_WRAP
         )
+
+    fun authorizationHeader(username: String, password: String): String? =
+        if (username.isBlank() && password.isBlank()) {
+            null
+        } else {
+            "Proxy-Authorization: Basic ${basicAuthorization(username, password)}"
+        }
 
     fun isNoProxy(noProxy: String, host: String?, destination: InetAddress): Boolean {
         val address = destination as? Inet4Address ?: return true

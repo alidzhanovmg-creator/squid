@@ -543,13 +543,15 @@ class ProxyVpnService : VpnService() {
         }
         try {
             upstream.soTimeout = 60_000
-            val authorization = ProxyBridge.basicAuthorization(settings.username, settings.password)
-            upstream.getOutputStream().write(
-                ("CONNECT $targetHost:$targetPort HTTP/1.1\r\n" +
-                    "Host: $targetHost:$targetPort\r\n" +
-                    "Proxy-Authorization: Basic $authorization\r\n" +
-                    "Proxy-Connection: keep-alive\r\n\r\n").toByteArray(Charsets.US_ASCII)
-            )
+            val request = buildString {
+                append("CONNECT $targetHost:$targetPort HTTP/1.1\r\n")
+                append("Host: $targetHost:$targetPort\r\n")
+                ProxyBridge.authorizationHeader(settings.username, settings.password)?.let {
+                    append("$it\r\n")
+                }
+                append("Proxy-Connection: keep-alive\r\n\r\n")
+            }
+            upstream.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
             upstream.getOutputStream().flush()
             val status = BufferedReader(upstream.getInputStream().reader(Charsets.ISO_8859_1)).readLine()
             val code = status?.split(' ')?.getOrNull(1)?.toIntOrNull()
@@ -625,7 +627,6 @@ class ProxyVpnService : VpnService() {
                 if (uri.rawQuery != null) "?${uri.rawQuery}" else ""
         } else path
         result.append("$method http://$host$finalPath HTTP/1.1\r\n")
-        val authorization = ProxyBridge.basicAuthorization(settings.username, settings.password)
         for (line in lines.drop(1)) {
             if (line.isBlank()) continue
             val name = line.substringBefore(':').trim()
@@ -636,7 +637,9 @@ class ProxyVpnService : VpnService() {
                 result.append(line).append("\r\n")
             }
         }
-        result.append("Proxy-Authorization: Basic $authorization\r\n")
+        ProxyBridge.authorizationHeader(settings.username, settings.password)?.let {
+            result.append(it).append("\r\n")
+        }
         result.append("Connection: close\r\n")
         result.append("Proxy-Connection: close\r\n")
         result.append("\r\n")

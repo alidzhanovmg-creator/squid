@@ -226,7 +226,7 @@ fun MainScreen(onOpenSettings: () -> Unit, activity: Activity) {
                     if (isOff) {
                         scope.launch {
                             val settings = SettingsStore.load(activity)
-                            if (settings.host.isBlank() || settings.username.isBlank() || settings.password.isBlank()) {
+                            if (settings.host.isBlank()) {
                                 onOpenSettings()
                                 return@launch
                             }
@@ -326,6 +326,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
     var error by remember { mutableStateOf("") }
     var fileMessage by remember { mutableStateOf("") }
     var pendingExport by remember { mutableStateOf<ProxySettings?>(null) }
+    var showNoAuthWarning by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -365,7 +366,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                     perAppRoutingEnabled = imported.perAppRoutingEnabled
                     tunneledApps = imported.tunneledApps
                     error = ""
-                    fileMessage = "Конфигурация загружена. Введите пароль Squid и нажмите «Сохранить»."
+                    fileMessage = "Конфигурация загружена. При необходимости введите учётные данные Squid и нажмите «Сохранить»."
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
@@ -389,6 +390,65 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
         perAppRoutingEnabled = settings.perAppRoutingEnabled
         tunneledApps = settings.tunneledApps
         loaded = true
+    }
+
+    fun saveSettings(portNumber: Int) {
+        scope.launch {
+            try {
+                SettingsStore.save(
+                    context,
+                    ProxySettings(
+                        protocol = protocol,
+                        host = host.trim(),
+                        port = portNumber,
+                        username = username,
+                        password = password,
+                        noProxy = noProxy,
+                        perAppRoutingEnabled = perAppRoutingEnabled,
+                        tunneledApps = tunneledApps
+                    )
+                )
+                val vpnRunning = TunnelState.isRunning.value
+                if (vpnRunning) startVpnService(context)
+                onSaved()
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                Log.e("SettingsScreen", "Failed to save proxy settings", exception)
+                val detail = exception.localizedMessage ?: exception.javaClass.simpleName
+                error = "Не удалось сохранить настройки: $detail"
+            }
+        }
+    }
+
+    if (showNoAuthWarning) {
+        AlertDialog(
+            onDismissRequest = { showNoAuthWarning = false },
+            title = { Text("Сохранить без авторизации?") },
+            text = {
+                Text("Логин и пароль пустые. Приложение будет подключаться к Squid без учётных данных. Продолжить?")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showNoAuthWarning = false
+                        val portNumber = port.toIntOrNull()
+                        if (portNumber == null || portNumber !in 1..65535) {
+                            error = "Порт должен быть от 1 до 65535"
+                        } else {
+                            saveSettings(portNumber)
+                        }
+                    }
+                ) {
+                    Text("Продолжить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNoAuthWarning = false }) {
+                    Text("Вернуться к настройкам")
+                }
+            }
+        )
     }
 
     Column(
@@ -661,38 +721,17 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                 error = when {
                     host.trim().isEmpty() -> "Введите сервер"
                     portNumber == null || portNumber !in 1..65535 -> "Порт должен быть от 1 до 65535"
-                    username.trim().isEmpty() -> "Введите имя пользователя"
-                    password.isEmpty() -> "Введите пароль"
+                    username.isBlank() != password.isBlank() ->
+                        "Заполните оба поля или оставьте логин и пароль пустыми"
                     perAppRoutingEnabled && tunneledApps.isEmpty() ->
                         "Выберите хотя бы одно приложение или выключите режим"
                     else -> ""
                 }
                 if (error.isEmpty()) {
-                    scope.launch {
-                        try {
-                            SettingsStore.save(
-                                context,
-                                ProxySettings(
-                                    protocol = protocol,
-                                    host = host.trim(),
-                                    port = portNumber!!,
-                                    username = username,
-                                    password = password,
-                                    noProxy = noProxy,
-                                    perAppRoutingEnabled = perAppRoutingEnabled,
-                                    tunneledApps = tunneledApps
-                                )
-                            )
-                            val vpnRunning = TunnelState.isRunning.value
-                            if (vpnRunning) startVpnService(context)
-                            onSaved()
-                        } catch (exception: CancellationException) {
-                            throw exception
-                        } catch (exception: Exception) {
-                            Log.e("SettingsScreen", "Failed to save proxy settings", exception)
-                            val detail = exception.localizedMessage ?: exception.javaClass.simpleName
-                            error = "Не удалось сохранить настройки: $detail"
-                        }
+                    if (username.isBlank() && password.isBlank()) {
+                        showNoAuthWarning = true
+                    } else {
+                        saveSettings(portNumber!!)
                     }
                 }
             },
