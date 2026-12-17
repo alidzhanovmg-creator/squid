@@ -327,6 +327,24 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall
                 )
             } else {
+                val allAppsSelected = availableApps.all { it.packageName in tunneledApps }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = allAppsSelected,
+                        onCheckedChange = { checked ->
+                            tunneledApps = if (checked) {
+                                availableApps.mapTo(mutableSetOf()) { it.packageName }
+                            } else {
+                                emptySet()
+                            }
+                            error = ""
+                        }
+                    )
+                    Text("Выбрать все")
+                }
                 availableApps.forEach { app ->
                     Row(
                         modifier = Modifier
