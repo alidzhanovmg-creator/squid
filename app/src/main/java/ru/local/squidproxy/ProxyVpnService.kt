@@ -22,6 +22,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.ByteArrayInputStream
 import java.io.BufferedReader
 import java.io.File
@@ -55,6 +57,7 @@ class ProxyVpnService : VpnService() {
     private var socksServer: ServerSocket? = null
     private var pool: ExecutorService? = null
     private var healthJob: Job? = null
+    private val healthCheckMutex = Mutex()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var settings = ProxySettings()
     private var terminalFailure: StatusState? = null
@@ -68,6 +71,7 @@ class ProxyVpnService : VpnService() {
             return START_NOT_STICKY
         }
         stopRequested = false
+        terminalFailure = null
         startJob?.cancel()
         startJob = scope.launch {
             settings = SettingsStore.load(applicationContext)
@@ -120,9 +124,12 @@ class ProxyVpnService : VpnService() {
             stopTunnel()
             return
         }
-        if (healthCheck.status != "Подключено") {
+        if (healthCheck.status != "Подключено" && healthCheck.status != "Нет связи с прокси") {
             stopTunnelAfterFailure(healthCheck)
             return
+        }
+        if (healthCheck.status != "Подключено") {
+            TunnelState.status.value = StatusState(healthCheck.status, healthCheck.reason)
         }
 
         val builder = Builder()
@@ -372,14 +379,20 @@ class ProxyVpnService : VpnService() {
 
     private fun runHealthCheck() {
         scope.launch {
-            if (stopRequested || !TunnelState.isRunning.value) return@launch
-            val result = ProxyBridge.healthCheck(settings, ::protect)
-            if (stopRequested || !TunnelState.isRunning.value) return@launch
-            if (result.status != "Подключено") {
-                stopTunnelAfterFailure(result)
-                return@launch
+            healthCheckMutex.withLock {
+                if (stopRequested || !TunnelState.isRunning.value) return@withLock
+                val result = ProxyBridge.healthCheck(settings, ::protect)
+                if (stopRequested || !TunnelState.isRunning.value) return@withLock
+                if (result.status != "Подключено") {
+                    if (result.status == "Нет связи с прокси") {
+                        TunnelState.status.value = StatusState(result.status, result.reason)
+                    } else {
+                        stopTunnelAfterFailure(result)
+                    }
+                    return@withLock
+                }
+                TunnelState.status.value = StatusState(result.status)
             }
-            TunnelState.status.value = StatusState(result.status, TunnelState.status.value.reason)
         }
     }
 

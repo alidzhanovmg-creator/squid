@@ -326,7 +326,6 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
     var error by remember { mutableStateOf("") }
     var fileMessage by remember { mutableStateOf("") }
     var pendingExport by remember { mutableStateOf<ProxySettings?>(null) }
-    var showNoAuthWarning by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -419,36 +418,6 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                 error = "Не удалось сохранить настройки: $detail"
             }
         }
-    }
-
-    if (showNoAuthWarning) {
-        AlertDialog(
-            onDismissRequest = { showNoAuthWarning = false },
-            title = { Text("Сохранить без авторизации?") },
-            text = {
-                Text("Логин и пароль пустые. Приложение будет подключаться к Squid без учётных данных. Продолжить?")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showNoAuthWarning = false
-                        val portNumber = port.toIntOrNull()
-                        if (portNumber == null || portNumber !in 1..65535) {
-                            error = "Порт должен быть от 1 до 65535"
-                        } else {
-                            saveSettings(portNumber)
-                        }
-                    }
-                ) {
-                    Text("Продолжить")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showNoAuthWarning = false }) {
-                    Text("Вернуться к настройкам")
-                }
-            }
-        )
     }
 
     Column(
@@ -728,11 +697,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                     else -> ""
                 }
                 if (error.isEmpty()) {
-                    if (username.isBlank() && password.isBlank()) {
-                        showNoAuthWarning = true
-                    } else {
-                        saveSettings(portNumber!!)
-                    }
+                    saveSettings(portNumber!!)
                 }
             },
             enabled = loaded,

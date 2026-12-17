@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ru.local.squidproxy"
-    android:versionCode="219672040"
-    android:versionName="1.0.219672040" >
+    android:versionCode="219682650"
+    android:versionName="1.0.219682650" >
 
     <uses-sdk
         android:minSdkVersion="34"
