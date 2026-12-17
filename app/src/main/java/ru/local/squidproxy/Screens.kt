@@ -4,10 +4,15 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
+import android.util.AtomicFile
 import android.util.Log
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -24,18 +29,142 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 
 private const val VPN_REQUEST_CODE = 1001
+private const val INSTALLED_APPS_CACHE_FILE = "installed_apps_cache.json"
 
-private data class SelectableApp(
+internal data class SelectableApp(
     val packageName: String,
     val label: String
 )
+
+internal data class InstalledAppsSnapshot(
+    val apps: List<SelectableApp> = emptyList(),
+    val isLoaded: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val error: String = ""
+)
+
+internal object InstalledAppsCache {
+    val state = MutableStateFlow(InstalledAppsSnapshot())
+    private val lock = Any()
+    private var scanInProgress = false
+
+    suspend fun preload(context: Context) {
+        val shouldScan = synchronized(lock) {
+            if (state.value.isLoaded || scanInProgress) {
+                false
+            } else {
+                scanInProgress = true
+                true
+            }
+        }
+        if (!shouldScan) return
+
+        try {
+            val cachedApps = withContext(Dispatchers.IO) { readCache(context) }
+            if (cachedApps != null) {
+                state.value = InstalledAppsSnapshot(
+                    apps = cachedApps,
+                    isLoaded = true,
+                    isRefreshing = true
+                )
+            }
+            val apps = withContext(Dispatchers.IO) {
+                val packageManager = context.packageManager
+                val launcherIntent = Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                packageManager.queryIntentActivities(launcherIntent, 0)
+                    .mapNotNull { resolveInfo ->
+                        val activityInfo = resolveInfo.activityInfo ?: return@mapNotNull null
+                        val packageName = activityInfo.packageName
+                        if (packageName == context.packageName) return@mapNotNull null
+                        packageName to resolveInfo
+                    }
+                    .distinctBy { it.first }
+                    .map { (packageName, resolveInfo) ->
+                        SelectableApp(
+                            packageName = packageName,
+                            label = resolveInfo.loadLabel(packageManager).toString()
+                        )
+                    }
+                    .sortedBy { it.label.lowercase() }
+            }
+            if (apps != cachedApps) {
+                withContext(Dispatchers.IO) { writeCache(context, apps) }
+            }
+            state.value = InstalledAppsSnapshot(apps = apps, isLoaded = true)
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            state.value = state.value.copy(
+                isLoaded = true,
+                isRefreshing = false,
+                error = exception.localizedMessage ?: exception.javaClass.simpleName
+            )
+        } finally {
+            synchronized(lock) {
+                scanInProgress = false
+            }
+        }
+    }
+
+    private fun readCache(context: Context): List<SelectableApp>? {
+        val cache = AtomicFile(File(context.cacheDir, INSTALLED_APPS_CACHE_FILE))
+        if (!cache.baseFile.exists()) return null
+        return try {
+            val json = JSONArray(cache.openRead().bufferedReader().use { it.readText() })
+            buildList {
+                for (index in 0 until json.length()) {
+                    val item = json.getJSONObject(index)
+                    add(
+                        SelectableApp(
+                            packageName = item.getString("packageName"),
+                            label = item.getString("label")
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            Log.w("InstalledAppsCache", "Discarding unreadable installed-app cache")
+            null
+        }
+    }
+
+    private fun writeCache(context: Context, apps: List<SelectableApp>) {
+        val cache = AtomicFile(File(context.cacheDir, INSTALLED_APPS_CACHE_FILE))
+        val json = JSONArray().apply {
+            apps.forEach { app ->
+                put(
+                    JSONObject()
+                        .put("packageName", app.packageName)
+                        .put("label", app.label)
+                )
+            }
+        }
+        var output: FileOutputStream? = null
+        try {
+            output = cache.startWrite()
+            output.write(json.toString().toByteArray(Charsets.UTF_8))
+            cache.finishWrite(output)
+        } catch (exception: Exception) {
+            output?.let(cache::failWrite)
+            throw exception
+        }
+    }
+}
 
 fun startVpnService(context: Context) {
     val intent = Intent(context, ProxyVpnService::class.java)
@@ -174,6 +303,7 @@ private fun StatusDot(status: String) {
 fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val installedApps by InstalledAppsCache.state.collectAsStateWithLifecycle()
     BackHandler(onBack = onBack)
     var loaded by remember { mutableStateOf(false) }
     var protocol by remember { mutableStateOf("HTTP") }
@@ -186,9 +316,61 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
     }
     var perAppRoutingEnabled by remember { mutableStateOf(false) }
     var tunneledApps by remember { mutableStateOf(emptySet<String>()) }
-    var availableApps by remember { mutableStateOf(emptyList<SelectableApp>()) }
     var passwordVisible by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var fileMessage by remember { mutableStateOf("") }
+    var pendingExport by remember { mutableStateOf<ProxySettings?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val settingsToExport = pendingExport
+        pendingExport = null
+        if (uri != null && settingsToExport != null) {
+            scope.launch {
+                try {
+                    SettingsStore.ProxyConfigFile.export(context, uri, settingsToExport)
+                    error = ""
+                    fileMessage = "Конфигурация экспортирована без пароля."
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    Log.e("SettingsScreen", "Failed to export proxy configuration", exception)
+                    error = "Не удалось экспортировать конфигурацию: " +
+                        (exception.localizedMessage ?: exception.javaClass.simpleName)
+                    fileMessage = ""
+                }
+            }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val imported = SettingsStore.ProxyConfigFile.import(context, uri)
+                    protocol = imported.protocol
+                    host = imported.host
+                    port = imported.port.toString()
+                    username = imported.username
+                    password = ""
+                    noProxy = imported.noProxy
+                    perAppRoutingEnabled = imported.perAppRoutingEnabled
+                    tunneledApps = imported.tunneledApps
+                    error = ""
+                    fileMessage = "Конфигурация загружена. Введите пароль Squid и нажмите «Сохранить»."
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    Log.e("SettingsScreen", "Failed to import proxy configuration", exception)
+                    error = "Не удалось импортировать конфигурацию: " +
+                        (exception.localizedMessage ?: exception.javaClass.simpleName)
+                    fileMessage = ""
+                }
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         val settings = SettingsStore.load(context)
@@ -200,26 +382,14 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
         noProxy = settings.noProxy
         perAppRoutingEnabled = settings.perAppRoutingEnabled
         tunneledApps = settings.tunneledApps
-        val packageManager = context.packageManager
-        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        availableApps = packageManager.queryIntentActivities(launcherIntent, 0)
-            .mapNotNull { resolveInfo ->
-                val activityInfo = resolveInfo.activityInfo ?: return@mapNotNull null
-                val packageName = activityInfo.packageName
-                if (packageName == context.packageName) return@mapNotNull null
-                SelectableApp(
-                    packageName = packageName,
-                    label = resolveInfo.loadLabel(packageManager).toString()
-                )
-            }
-            .distinctBy(SelectableApp::packageName)
-            .sortedBy { it.label.lowercase() }
         loaded = true
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(20.dp)
     ) {
@@ -297,6 +467,17 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                 .heightIn(min = 100.dp),
             minLines = 3
         )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(
+                checked = false,
+                onCheckedChange = null,
+                enabled = false
+            )
+            Text(
+                "Подгрузить исключения с сервера",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         Spacer(Modifier.height(16.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -329,58 +510,139 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
         if (perAppRoutingEnabled) {
             Spacer(Modifier.height(8.dp))
             Text("Туннелировать приложения")
-            if (availableApps.isEmpty()) {
-                Text(
-                    "Не удалось найти приложения с ярлыками запуска",
+            when {
+                !installedApps.isLoaded -> Text(
+                    "Загружаем список приложений…",
                     style = MaterialTheme.typography.bodySmall
                 )
-            } else {
-                val allAppsSelected = availableApps.all { it.packageName in tunneledApps }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = allAppsSelected,
-                        onCheckedChange = { checked ->
-                            tunneledApps = if (checked) {
-                                availableApps.mapTo(mutableSetOf()) { it.packageName }
-                            } else {
-                                emptySet()
-                            }
-                            error = ""
-                        }
-                    )
-                    Text("Выбрать все")
-                }
-                availableApps.forEach { app ->
+                installedApps.apps.isEmpty() -> Text(
+                    installedApps.error.ifBlank {
+                        "Не удалось найти приложения с ярлыками запуска"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (installedApps.error.isNotBlank()) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                )
+                else -> {
+                    val availableApps = installedApps.apps
+                    if (installedApps.error.isNotBlank()) {
+                        Text(
+                            "Не удалось обновить список: ${installedApps.error}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    if (installedApps.isRefreshing) {
+                        Text(
+                            "Обновляем список в фоне…",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    val allAppsSelected = availableApps.all { it.packageName in tunneledApps }
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Checkbox(
-                            checked = app.packageName in tunneledApps,
+                            checked = allAppsSelected,
                             onCheckedChange = { checked ->
                                 tunneledApps = if (checked) {
-                                    tunneledApps + app.packageName
+                                    availableApps.mapTo(mutableSetOf()) { it.packageName }
                                 } else {
-                                    tunneledApps - app.packageName
+                                    emptySet()
                                 }
                                 error = ""
                             }
                         )
-                        Column {
-                            Text(app.label)
-                            Text(
-                                app.packageName,
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                        Text("Выбрать все")
+                    }
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 360.dp)
+                    ) {
+                        items(availableApps, key = SelectableApp::packageName) { app ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = app.packageName in tunneledApps,
+                                    onCheckedChange = { checked ->
+                                        tunneledApps = if (checked) {
+                                            tunneledApps + app.packageName
+                                        } else {
+                                            tunneledApps - app.packageName
+                                        }
+                                        error = ""
+                                    }
+                                )
+                                Column {
+                                    Text(app.label)
+                                    Text(
+                                        app.packageName,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    val portNumber = port.toIntOrNull()
+                    if (portNumber == null || portNumber !in 1..65535) {
+                        error = "Порт должен быть от 1 до 65535"
+                    } else {
+                        pendingExport = ProxySettings(
+                            protocol = protocol,
+                            host = host.trim(),
+                            port = portNumber,
+                            username = username,
+                            password = password,
+                            noProxy = noProxy,
+                            perAppRoutingEnabled = perAppRoutingEnabled,
+                            tunneledApps = tunneledApps
+                        )
+                        error = ""
+                        fileMessage = ""
+                        exportLauncher.launch("squid-proxy-config.json")
+                    }
+                },
+                enabled = loaded,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Экспорт")
+            }
+            OutlinedButton(
+                onClick = {
+                    error = ""
+                    fileMessage = ""
+                    importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                },
+                enabled = loaded,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Импорт")
+            }
+        }
+        Text(
+            "Файл конфигурации не содержит пароль Squid.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        if (fileMessage.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(fileMessage, style = MaterialTheme.typography.bodySmall)
         }
         Spacer(Modifier.height(12.dp))
         if (error.isNotBlank()) {

@@ -1,10 +1,13 @@
 package ru.local.squidproxy
 
 import android.content.Context
+import android.net.Uri
 import android.util.Base64
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import javax.crypto.AEADBadTagException
@@ -78,6 +81,80 @@ object SettingsStore {
         } catch (_: Exception) {
             clear(context)
             ProxySettings()
+        }
+    }
+
+    object ProxyConfigFile {
+        private const val FORMAT_VERSION = 1
+        private const val MAX_FILE_SIZE_BYTES = 1_048_576
+
+        suspend fun export(context: Context, uri: Uri, settings: ProxySettings) =
+            withContext(Dispatchers.IO) {
+                val json = JSONObject()
+                    .put("formatVersion", FORMAT_VERSION)
+                    .put("protocol", settings.protocol)
+                    .put("host", settings.host)
+                    .put("port", settings.port)
+                    .put("username", settings.username)
+                    .put("noProxy", settings.noProxy)
+                    .put("perAppRoutingEnabled", settings.perAppRoutingEnabled)
+                    .put("tunneledApps", JSONArray(settings.tunneledApps.sorted()))
+                val output = context.contentResolver.openOutputStream(uri, "wt")
+                    ?: throw IOException("Не удалось открыть файл для записи")
+                output.use {
+                    it.write(json.toString(2).toByteArray(Charsets.UTF_8))
+                }
+            }
+
+        suspend fun import(context: Context, uri: Uri): ProxySettings = withContext(Dispatchers.IO) {
+            val input = context.contentResolver.openInputStream(uri)
+                ?: throw IOException("Не удалось открыть файл для чтения")
+            val bytes = input.use { stream ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                while (true) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    if (output.size() + count > MAX_FILE_SIZE_BYTES) {
+                        throw IOException("Файл конфигурации слишком большой")
+                    }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            decode(bytes)
+        }
+
+        private fun decode(bytes: ByteArray): ProxySettings {
+            val json = JSONObject(String(bytes, Charsets.UTF_8))
+            require(json.optInt("formatVersion", -1) == FORMAT_VERSION) {
+                "Неподдерживаемый формат файла конфигурации"
+            }
+            val protocol = json.getString("protocol")
+            require(protocol == "HTTP" || protocol == "HTTPS") {
+                "Неизвестный протокол прокси"
+            }
+            val port = json.getInt("port")
+            require(port in 1..65535) {
+                "Порт должен быть от 1 до 65535"
+            }
+            val apps = json.optJSONArray("tunneledApps")?.let { array ->
+                buildSet {
+                    for (index in 0 until array.length()) {
+                        add(array.getString(index))
+                    }
+                }
+            } ?: emptySet()
+            return ProxySettings(
+                protocol = protocol,
+                host = json.getString("host").trim(),
+                port = port,
+                username = json.getString("username"),
+                password = "",
+                noProxy = json.optString("noProxy", ProxySettings().noProxy),
+                perAppRoutingEnabled = json.optBoolean("perAppRoutingEnabled", false),
+                tunneledApps = apps
+            )
         }
     }
 

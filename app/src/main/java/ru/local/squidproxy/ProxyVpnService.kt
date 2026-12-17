@@ -563,8 +563,15 @@ class ProxyVpnService : VpnService() {
             upstream.getOutputStream().write(initial)
             upstream.getOutputStream().flush()
             ProxyBridge.copyBidirectional(upstream, client)
-        } catch (_: Exception) {
-            reportProxyTrafficError("Ошибка передачи данных через CONNECT на порт $targetPort")
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (exception: Exception) {
+            val detail = exception.localizedMessage
+                ?.takeIf(String::isNotBlank)
+                ?: exception.javaClass.simpleName
+            reportProxyTrafficError(
+                "Ошибка передачи данных через CONNECT на порт $targetPort: $detail"
+            )
         } finally {
             upstream.close()
         }
