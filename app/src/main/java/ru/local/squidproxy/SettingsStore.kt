@@ -15,6 +15,7 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class ProxySettings(
@@ -23,7 +24,9 @@ data class ProxySettings(
     val port: Int = 3128,
     val username: String = "",
     val password: String = "",
-    val noProxy: String = "localhost, 127.0.0.1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16"
+    val noProxy: String = "localhost, 127.0.0.1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16",
+    val perAppRoutingEnabled: Boolean = false,
+    val tunneledApps: Set<String> = emptySet()
 )
 
 private val Context.settingsDataStore by preferencesDataStore("squid_settings")
@@ -52,7 +55,19 @@ object SettingsStore {
                 noProxy = json.optString(
                     "noProxy",
                     "localhost, 127.0.0.1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16"
-                )
+                ),
+                perAppRoutingEnabled = json.optBoolean("perAppRoutingEnabled", false),
+                tunneledApps = json.optJSONArray("tunneledApps")
+                    ?.let { apps ->
+                        buildSet {
+                            for (index in 0 until apps.length()) {
+                                apps.optString(index)
+                                    .takeIf { it.isNotBlank() }
+                                    ?.let(::add)
+                            }
+                        }
+                    }
+                    ?: emptySet()
             )
         } catch (_: AEADBadTagException) {
             clear(context)
@@ -74,6 +89,8 @@ object SettingsStore {
             .put("username", settings.username)
             .put("password", settings.password)
             .put("noProxy", settings.noProxy)
+            .put("perAppRoutingEnabled", settings.perAppRoutingEnabled)
+            .put("tunneledApps", JSONArray(settings.tunneledApps.sorted()))
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getKey())
         val iv = cipher.iv ?: throw GeneralSecurityException("Android Keystore did not provide an IV")

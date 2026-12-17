@@ -48,7 +48,8 @@ fun AppScreen(activity: MainActivity) {
         )
     } else {
         SettingsScreen(
-            onSaved = { screen = Screen.Main }
+            onSaved = { screen = Screen.Main },
+            onBack = { screen = Screen.Main }
         )
     }
 }

@@ -14,6 +14,8 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 Готовый APK находится в `app/build/outputs/apk/debug/Shmel Proxy.apk`.
 
+При удалении приложения из списка недавних VPN-служба останавливается вместе с TUN-интерфейсом.
+
 Для локальной сборки создайте `local.properties`:
 
 ```properties

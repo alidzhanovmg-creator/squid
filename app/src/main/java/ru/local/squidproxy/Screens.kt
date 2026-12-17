@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +30,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val VPN_REQUEST_CODE = 1001
+
+private data class SelectableApp(
+    val packageName: String,
+    val label: String
+)
 
 fun startVpnService(context: Context) {
     val intent = Intent(context, ProxyVpnService::class.java)
@@ -145,7 +151,8 @@ private fun StatusDot(status: String) {
     val color = when (status) {
         "Подключено" -> Color(0xFF2E7D32)
         "Проверка..." -> Color(0xFFF9A825)
-        "Ошибка авторизации (407)", "Нет связи с прокси" -> Color(0xFFC62828)
+        "Ошибка авторизации (407)", "Нет связи с прокси",
+        "Ошибка настроек приложений" -> Color(0xFFC62828)
         else -> if (status.startsWith("Ошибка прокси")) Color(0xFFC62828) else Color(0xFF757575)
     }
     Spacer(
@@ -156,9 +163,10 @@ private fun StatusDot(status: String) {
 }
 
 @Composable
-fun SettingsScreen(onSaved: () -> Unit) {
+fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    BackHandler(onBack = onBack)
     var loaded by remember { mutableStateOf(false) }
     var protocol by remember { mutableStateOf("HTTP") }
     var host by remember { mutableStateOf("") }
@@ -168,6 +176,9 @@ fun SettingsScreen(onSaved: () -> Unit) {
     var noProxy by remember {
         mutableStateOf("localhost, 127.0.0.1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16")
     }
+    var perAppRoutingEnabled by remember { mutableStateOf(false) }
+    var tunneledApps by remember { mutableStateOf(emptySet<String>()) }
+    var availableApps by remember { mutableStateOf(emptyList<SelectableApp>()) }
     var passwordVisible by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
 
@@ -179,6 +190,22 @@ fun SettingsScreen(onSaved: () -> Unit) {
         username = settings.username
         password = settings.password
         noProxy = settings.noProxy
+        perAppRoutingEnabled = settings.perAppRoutingEnabled
+        tunneledApps = settings.tunneledApps
+        val packageManager = context.packageManager
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        availableApps = packageManager.queryIntentActivities(launcherIntent, 0)
+            .mapNotNull { resolveInfo ->
+                val activityInfo = resolveInfo.activityInfo ?: return@mapNotNull null
+                val packageName = activityInfo.packageName
+                if (packageName == context.packageName) return@mapNotNull null
+                SelectableApp(
+                    packageName = packageName,
+                    label = resolveInfo.loadLabel(packageManager).toString()
+                )
+            }
+            .distinctBy(SelectableApp::packageName)
+            .sortedBy { it.label.lowercase() }
         loaded = true
     }
 
@@ -188,7 +215,16 @@ fun SettingsScreen(onSaved: () -> Unit) {
             .verticalScroll(rememberScrollState())
             .padding(20.dp)
     ) {
-        Text("Настройки", style = MaterialTheme.typography.headlineSmall)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Настройки", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onBack) {
+                Text("Назад")
+            }
+        }
         Spacer(Modifier.height(16.dp))
         Text("Протокол")
         Spacer(Modifier.height(4.dp))
@@ -253,6 +289,73 @@ fun SettingsScreen(onSaved: () -> Unit) {
                 .heightIn(min = 100.dp),
             minLines = 3
         )
+        Spacer(Modifier.height(16.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Раздельная маршрутизация по приложениям")
+                Text(
+                    if (perAppRoutingEnabled) {
+                        "Через VPN идут только выбранные приложения"
+                    } else {
+                        "Через VPN идут все приложения"
+                    },
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Switch(
+                checked = perAppRoutingEnabled,
+                onCheckedChange = {
+                    perAppRoutingEnabled = it
+                    error = ""
+                },
+                enabled = loaded
+            )
+        }
+        Text(
+            "После сохранения активный VPN переподключится автоматически",
+            style = MaterialTheme.typography.bodySmall
+        )
+        if (perAppRoutingEnabled) {
+            Spacer(Modifier.height(8.dp))
+            Text("Туннелировать приложения")
+            if (availableApps.isEmpty()) {
+                Text(
+                    "Не удалось найти приложения с ярлыками запуска",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            } else {
+                availableApps.forEach { app ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = app.packageName in tunneledApps,
+                            onCheckedChange = { checked ->
+                                tunneledApps = if (checked) {
+                                    tunneledApps + app.packageName
+                                } else {
+                                    tunneledApps - app.packageName
+                                }
+                                error = ""
+                            }
+                        )
+                        Column {
+                            Text(app.label)
+                            Text(
+                                app.packageName,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
         if (error.isNotBlank()) {
             Text(error, color = MaterialTheme.colorScheme.error)
@@ -266,6 +369,8 @@ fun SettingsScreen(onSaved: () -> Unit) {
                     portNumber == null || portNumber !in 1..65535 -> "Порт должен быть от 1 до 65535"
                     username.trim().isEmpty() -> "Введите имя пользователя"
                     password.isEmpty() -> "Введите пароль"
+                    perAppRoutingEnabled && tunneledApps.isEmpty() ->
+                        "Выберите хотя бы одно приложение или выключите режим"
                     else -> ""
                 }
                 if (error.isEmpty()) {
@@ -273,7 +378,16 @@ fun SettingsScreen(onSaved: () -> Unit) {
                         try {
                             SettingsStore.save(
                                 context,
-                                ProxySettings(protocol, host.trim(), portNumber!!, username, password, noProxy)
+                                ProxySettings(
+                                    protocol = protocol,
+                                    host = host.trim(),
+                                    port = portNumber!!,
+                                    username = username,
+                                    password = password,
+                                    noProxy = noProxy,
+                                    perAppRoutingEnabled = perAppRoutingEnabled,
+                                    tunneledApps = tunneledApps
+                                )
                             )
                             val vpnRunning = TunnelState.isRunning.value
                             if (vpnRunning) startVpnService(context)

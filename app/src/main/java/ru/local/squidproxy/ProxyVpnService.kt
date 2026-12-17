@@ -62,21 +62,7 @@ class ProxyVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            if (stopJob?.isActive == true) return START_NOT_STICKY
-            stopRequested = true
-            val pendingStart = startJob
-            pendingStart?.cancel()
-            stopJob = scope.launch {
-                pendingStart?.join()
-                stopTunnelResources()
-                withContext(Dispatchers.Main.immediate) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                }
-                TunnelState.stopCompleted.emit(Unit)
-                withContext(Dispatchers.Main.immediate) {
-                    stopSelf()
-                }
-            }
+            requestStop()
             return START_NOT_STICKY
         }
         stopRequested = false
@@ -90,6 +76,11 @@ class ProxyVpnService : VpnService() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        requestStop()
+        super.onTaskRemoved(rootIntent)
+    }
 
     override fun onRevoke() {
         stopRequested = true
@@ -138,8 +129,32 @@ class ProxyVpnService : VpnService() {
             .addAddress("10.8.0.2", 32)
             .addRoute("0.0.0.0", 0)
             .allowFamily(OsConstants.AF_INET)
-        // The app's proxy connections must use the underlying network, not feed back into its VPN.
-        builder.addDisallowedApplication(packageName)
+        try {
+            if (settings.perAppRoutingEnabled) {
+                val selectedApps = settings.tunneledApps.filter { it != packageName }
+                if (selectedApps.isEmpty()) {
+                    stopTunnelAfterFailure(
+                        ProxyHealthCheckResult(
+                            "Ошибка настроек приложений",
+                            "Выберите хотя бы одно приложение для туннелирования"
+                        )
+                    )
+                    return
+                }
+                selectedApps.forEach { builder.addAllowedApplication(it) }
+            } else {
+                // The app's proxy connections must use the underlying network, not feed back into its VPN.
+                builder.addDisallowedApplication(packageName)
+            }
+        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+            stopTunnelAfterFailure(
+                ProxyHealthCheckResult(
+                    "Ошибка настроек приложений",
+                    "Одно из выбранных приложений больше не установлено"
+                )
+            )
+            return
+        }
 
         for (token in settings.noProxy.split(',', ' ', '\n', '\r', '\t')) {
             val record = token.trim()
@@ -219,7 +234,7 @@ class ProxyVpnService : VpnService() {
             return
         }
         TunnelState.isRunning.value = true
-        startNativeTunnel(config.absolutePath, established.detachFd())
+        startNativeTunnel(config.absolutePath, established.fd)
         currentCoroutineContext().ensureActive()
         if (stopRequested || !TunnelState.isRunning.value) {
             stopTunnel()
@@ -253,6 +268,24 @@ class ProxyVpnService : VpnService() {
         stopTunnelResources()
     }
 
+    private fun requestStop() {
+        if (stopJob?.isActive == true) return
+        stopRequested = true
+        val pendingStart = startJob
+        pendingStart?.cancel()
+        stopJob = scope.launch {
+            pendingStart?.join()
+            stopTunnelResources()
+            withContext(Dispatchers.Main.immediate) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            }
+            TunnelState.stopCompleted.emit(Unit)
+            withContext(Dispatchers.Main.immediate) {
+                stopSelf()
+            }
+        }
+    }
+
     private fun stopTunnelAfterFailure(result: ProxyHealthCheckResult) {
         val failure = StatusState(result.status, result.reason)
         stopRequested = true
@@ -274,9 +307,10 @@ class ProxyVpnService : VpnService() {
         pool = null
         socksServer?.close()
         socksServer = null
+        stopNativeTunnel()
+        // The native tunnel borrows this descriptor and leaves closing it to the caller.
         pfd?.close()
         pfd = null
-        stopNativeTunnel()
         TunnelState.status.value = StatusState("Отключено", "")
         TunnelState.isRunning.value = false
     }
