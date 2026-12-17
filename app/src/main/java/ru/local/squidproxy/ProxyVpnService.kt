@@ -22,10 +22,12 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.io.ByteArrayInputStream
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.SequenceInputStream
 import java.net.*
 import java.net.Inet4Address
 import java.util.concurrent.ExecutorService
@@ -112,7 +114,7 @@ class ProxyVpnService : VpnService() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         )
 
-        val healthCheck = ProxyBridge.healthCheck(settings)
+        val healthCheck = ProxyBridge.healthCheck(settings, ::protect)
         currentCoroutineContext().ensureActive()
         if (stopRequested) {
             stopTunnel()
@@ -371,13 +373,13 @@ class ProxyVpnService : VpnService() {
     private fun runHealthCheck() {
         scope.launch {
             if (stopRequested || !TunnelState.isRunning.value) return@launch
-            val result = ProxyBridge.healthCheck(settings)
+            val result = ProxyBridge.healthCheck(settings, ::protect)
             if (stopRequested || !TunnelState.isRunning.value) return@launch
             if (result.status != "Подключено") {
                 stopTunnelAfterFailure(result)
                 return@launch
             }
-            TunnelState.status.value = StatusState(result.status, result.reason)
+            TunnelState.status.value = StatusState(result.status, TunnelState.status.value.reason)
         }
     }
 
@@ -467,7 +469,7 @@ class ProxyVpnService : VpnService() {
         destination: InetAddress,
         port: Int
     ) {
-        val upstream = ProxyBridge.socketFor(destination.hostAddress ?: host, port)
+        val upstream = ProxyBridge.socketFor(destination.hostAddress ?: host, port, protectSocket = ::protect)
             ?: return
         ProxyBridge.copyBidirectional(client, upstream)
     }
@@ -479,14 +481,22 @@ class ProxyVpnService : VpnService() {
         host: String,
         destination: InetAddress
     ) {
-        val headers = ProxyBridge.readHttpHeaders(input)
+        val initial = ProxyBridge.readInitialPayload(input) ?: return
+        if (!ProxyBridge.isHttpRequestPrefix(initial)) {
+            openProxyTunnel(client, destination.hostAddress ?: host, 80, initial)
+            return
+        }
+        val headers = ProxyBridge.readHttpHeaders(SequenceInputStream(ByteArrayInputStream(initial), input))
         val headerHost = ProxyBridge.extractHost(headers) ?: host
         if (ProxyBridge.isNoProxy(settings.noProxy, headerHost, destination)) {
             openDirectWithInitial(client, input, output, headerHost, destination, 80, headers)
             return
         }
         val upstream = connectProxySocket(80)
-        if (upstream == null) return
+        if (upstream == null) {
+            reportProxyTrafficError("Не удалось подключиться к Squid для HTTP-запроса")
+            return
+        }
         try {
             upstream.soTimeout = 60_000
             val rewritten = rewriteHttp(headers, headerHost)
@@ -505,33 +515,56 @@ class ProxyVpnService : VpnService() {
         host: String,
         destination: InetAddress
     ) {
-        val hello = ProxyBridge.readTlsClientHello(input) ?: return
+        val hello = ProxyBridge.readInitialPayload(input) ?: return
         val sni = ProxyBridge.extractSni(hello)
-        val targetHost = sni ?: host
-        val targetAddress = if (ProxyBridge.resolveIPv4(targetHost) != null)
-            ProxyBridge.resolveIPv4(targetHost) else destination
-        if (targetAddress != null && ProxyBridge.isNoProxy(settings.noProxy, targetHost, targetAddress)) {
+        val targetHost = sni ?: (destination.hostAddress ?: host)
+        if (ProxyBridge.isNoProxy(settings.noProxy, sni, destination)) {
+            val targetAddress = if (sni != null) {
+                ProxyBridge.resolveIPv4(sni) ?: destination
+            } else {
+                destination
+            }
             openDirectWithInitial(client, input, output, targetHost, targetAddress, 443, hello)
             return
         }
+        openProxyTunnel(client, targetHost, 443, hello)
+    }
+
+    private fun openProxyTunnel(
+        client: Socket,
+        targetHost: String,
+        targetPort: Int,
+        initial: ByteArray
+    ) {
         val upstream = connectProxySocket(443)
-        if (upstream == null) return
+        if (upstream == null) {
+            reportProxyTrafficError("Не удалось подключиться к Squid для CONNECT")
+            return
+        }
         try {
             upstream.soTimeout = 60_000
             val authorization = ProxyBridge.basicAuthorization(settings.username, settings.password)
             upstream.getOutputStream().write(
-                ("CONNECT $targetHost:443 HTTP/1.1\r\n" +
-                    "Host: $targetHost:443\r\n" +
+                ("CONNECT $targetHost:$targetPort HTTP/1.1\r\n" +
+                    "Host: $targetHost:$targetPort\r\n" +
                     "Proxy-Authorization: Basic $authorization\r\n" +
                     "Proxy-Connection: keep-alive\r\n\r\n").toByteArray(Charsets.US_ASCII)
             )
             upstream.getOutputStream().flush()
             val status = BufferedReader(upstream.getInputStream().reader(Charsets.ISO_8859_1)).readLine()
             val code = status?.split(' ')?.getOrNull(1)?.toIntOrNull()
-            if (code != 200) return
-            upstream.getOutputStream().write(hello)
+            if (code !in 200..299) {
+                reportProxyTrafficError(
+                    if (code == null) "Squid вернул некорректный ответ на CONNECT" else
+                        "Squid отклонил CONNECT на порт $targetPort: HTTP $code"
+                )
+                return
+            }
+            upstream.getOutputStream().write(initial)
             upstream.getOutputStream().flush()
             ProxyBridge.copyBidirectional(upstream, client)
+        } catch (_: Exception) {
+            reportProxyTrafficError("Ошибка передачи данных через CONNECT на порт $targetPort")
         } finally {
             upstream.close()
         }
@@ -546,7 +579,11 @@ class ProxyVpnService : VpnService() {
         port: Int,
         initial: ByteArray
     ) {
-        val upstream = ProxyBridge.socketFor(destination.hostAddress ?: host, port) ?: return
+        val upstream = ProxyBridge.socketFor(
+            destination.hostAddress ?: host,
+            port,
+            protectSocket = ::protect
+        ) ?: return
         try {
             upstream.getOutputStream().write(initial)
             upstream.getOutputStream().flush()
@@ -558,10 +595,14 @@ class ProxyVpnService : VpnService() {
 
     private fun connectProxySocket(portHint: Int): java.net.Socket? =
         if (settings.protocol == "HTTPS") {
-            ProxyBridge.sslSocketFor(settings.host, settings.port)
+            ProxyBridge.sslSocketFor(settings.host, settings.port, protectSocket = ::protect)
         } else {
-            ProxyBridge.socketFor(settings.host, settings.port)
+            ProxyBridge.socketFor(settings.host, settings.port, protectSocket = ::protect)
         }
+
+    private fun reportProxyTrafficError(reason: String) {
+        TunnelState.status.value = TunnelState.status.value.copy(reason = reason)
+    }
 
     private fun rewriteHttp(headers: ByteArray, host: String): ByteArray {
         val text = String(headers, Charsets.ISO_8859_1)

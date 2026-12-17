@@ -21,12 +21,17 @@ object ProxyBridge {
     fun socketFor(
         host: String,
         port: Int,
-        timeoutMs: Int = 5_000
+        timeoutMs: Int = 5_000,
+        protectSocket: (Socket) -> Boolean
     ): Socket? {
         val ipv4 = resolveIPv4(host) ?: return null
         val raw = Socket()
         return try {
             raw.tcpNoDelay = true
+            if (!protectSocket(raw)) {
+                raw.close()
+                return null
+            }
             raw.connect(InetSocketAddress(ipv4, port), timeoutMs)
             raw
         } catch (_: Exception) {
@@ -38,9 +43,10 @@ object ProxyBridge {
     fun sslSocketFor(
         host: String,
         port: Int,
-        timeoutMs: Int = 5_000
+        timeoutMs: Int = 5_000,
+        protectSocket: (Socket) -> Boolean
     ): SSLSocket? {
-        val raw = socketFor(host, port, timeoutMs) ?: return null
+        val raw = socketFor(host, port, timeoutMs, protectSocket) ?: return null
         return try {
             val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                 .createSocket(raw, host, port, true) as SSLSocket
@@ -59,7 +65,10 @@ object ProxyBridge {
         }
     }
 
-    fun healthCheck(settings: ProxySettings): ProxyHealthCheckResult {
+    fun healthCheck(
+        settings: ProxySettings,
+        protectSocket: (Socket) -> Boolean
+    ): ProxyHealthCheckResult {
         val address = resolveIPv4(settings.host)
             ?: return ProxyHealthCheckResult(
                 "Нет связи с прокси",
@@ -70,6 +79,9 @@ object ProxyBridge {
             val raw = Socket()
             socket = raw
             raw.tcpNoDelay = true
+            if (!protectSocket(raw)) {
+                throw IOException("Не удалось защитить соединение от VPN-маршрутизации")
+            }
             raw.connect(InetSocketAddress(address, settings.port), 5_000)
 
             if (settings.protocol == "HTTPS") {
@@ -100,7 +112,11 @@ object ProxyBridge {
                 flush()
             }
             val statusLine = connectedSocket.getInputStream().bufferedReader(Charsets.US_ASCII).readLine()
-            val code = statusLine?.split(' ')?.getOrNull(1)?.toIntOrNull()
+            val code = statusLine
+                ?.takeIf { it.startsWith("HTTP/") }
+                ?.split(Regex("\\s+"))
+                ?.getOrNull(1)
+                ?.toIntOrNull()
             when (code) {
                 407 -> ProxyHealthCheckResult(
                     "Ошибка авторизации (407)",
@@ -110,7 +126,7 @@ object ProxyBridge {
                     "Нет связи с прокси",
                     "Прокси не вернул корректный HTTP-ответ на CONNECT"
                 )
-                in 200..299 -> ProxyHealthCheckResult("Подключено")
+                in 100..599 -> ProxyHealthCheckResult("Подключено")
                 else -> ProxyHealthCheckResult(
                     "Ошибка прокси ($code)",
                     "Прокси ответил HTTP $code на запрос CONNECT"
@@ -242,7 +258,7 @@ object ProxyBridge {
         return host.trim()
     }
 
-    fun readTlsClientHello(input: java.io.InputStream): ByteArray? {
+    fun readInitialPayload(input: java.io.InputStream): ByteArray? {
         val first = ByteArray(5)
         var read = 0
         while (read < first.size) {
@@ -250,7 +266,7 @@ object ProxyBridge {
             if (count <= 0) return null
             read += count
         }
-        if (first[0].toInt() and 0xff != 22) return null
+        if (first[0].toInt() and 0xff != 22) return first
         val recordLength = ((first[3].toInt() and 0xff) shl 8) or (first[4].toInt() and 0xff)
         val rest = ByteArray(recordLength)
         read = 0
@@ -260,6 +276,17 @@ object ProxyBridge {
             read += count
         }
         return first + rest.copyOf(read)
+    }
+
+    fun isHttpRequestPrefix(prefix: ByteArray): Boolean {
+        val text = String(prefix, Charsets.US_ASCII)
+        val methods = listOf(
+            "GET ", "POST ", "PUT ", "DELETE ", "HEAD ", "OPTIONS ", "PATCH ",
+            "CONNECT ", "TRACE ", "PROPFIND ", "PROPPATCH ", "MKCOL ", "COPY ",
+            "MOVE ", "LOCK ", "UNLOCK ", "SEARCH ", "REPORT ", "M-SEARCH ",
+            "NOTIFY ", "SUBSCRIBE ", "UNSUBSCRIBE "
+        )
+        return methods.any { it.startsWith(text) || text.startsWith(it) }
     }
 
     fun extractSni(clientHello: ByteArray): String? {

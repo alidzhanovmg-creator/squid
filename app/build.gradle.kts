@@ -6,6 +6,9 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val buildNumber = (System.currentTimeMillis() / 1_000L - 1_577_836_800L).toInt()
+val appVersionName = "1.0.$buildNumber"
+
 android {
     namespace = "ru.local.squidproxy"
     compileSdk = 36
@@ -14,8 +17,8 @@ android {
         applicationId = "ru.local.squidproxy"
         minSdk = 34
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = buildNumber
+        versionName = appVersionName
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -44,6 +47,23 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+}
+
+tasks.configureEach {
+    if (name.startsWith("assemble")) {
+        doLast {
+            val readme = rootProject.file("README.md")
+            val contents = readme.readText()
+            val versionLine = Regex("(?m)^Последняя собранная версия: `[^`]+`$")
+            check(versionLine.containsMatchIn(contents)) {
+                "README.md must contain the last-built-version line"
+            }
+            readme.writeText(
+                versionLine.replace(contents, "Последняя собранная версия: `$appVersionName`")
+            )
+        }
     }
 }
 
