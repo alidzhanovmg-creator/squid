@@ -53,10 +53,19 @@ private fun formatNoProxyTimestamp(timestamp: Long): String =
         .withZone(ZoneId.systemDefault())
         .format(Instant.ofEpochMilli(timestamp))
 
-private fun proxyConfigFileName(host: String, username: String): String {
-    val serverName = host.trim().replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim()
-    val userName = username.trim().replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim()
-    return "${serverName.ifEmpty { "proxy" }} - ${userName.ifEmpty { "user" }}.json"
+internal fun proxyConfigFileName(profileName: String): String {
+    val safeName = profileName.trim()
+        .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
+        .trim()
+    return "${safeName.ifEmpty { "profile" }}.json"
+}
+
+@Composable
+private fun SettingsSectionHeader(title: String) {
+    Column {
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium)
+    }
 }
 
 internal data class SelectableApp(
@@ -215,6 +224,17 @@ fun MainScreen(onOpenSettings: () -> Unit, activity: MainActivity) {
     var localIp by remember { mutableStateOf("Загрузка…") }
     var publicIpDirect by remember { mutableStateOf("Загрузка…") }
     var publicIpViaVpn by remember { mutableStateOf("Загрузка…") }
+    var activeProfileName by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(context) {
+        try {
+            activeProfileName = SettingsStore.loadAll(context).activeProfileName
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Log.e("MainScreen", "Failed to get active profile name", exception)
+        }
+    }
 
     LaunchedEffect(ipRefreshToken, isRunning, state.status) {
         isRefreshingIps = true
@@ -259,6 +279,7 @@ fun MainScreen(onOpenSettings: () -> Unit, activity: MainActivity) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(20.dp)
     ) {
         Row(
@@ -280,6 +301,10 @@ fun MainScreen(onOpenSettings: () -> Unit, activity: MainActivity) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text("IP-адреса", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Рабочий профиль: ${activeProfileName ?: "не выбран"}",
+                    style = MaterialTheme.typography.bodyMedium
+                )
                 IpAddressRow("Локальный IP", localIp)
                 IpAddressRow("Публичный IP без VPN", publicIpDirect)
                 IpAddressRow("Публичный IP с VPN", publicIpViaVpn)
@@ -440,6 +465,10 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
     var port by remember { mutableStateOf("3128") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var dnsMode by remember { mutableStateOf(DnsMode.NONE) }
+    var customDnsHost by remember { mutableStateOf("") }
+    var customDnsPort by remember { mutableStateOf("443") }
+    var dnsMenuExpanded by remember { mutableStateOf(false) }
     var noProxy by remember {
         mutableStateOf("localhost, 127.0.0.1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16")
     }
@@ -447,6 +476,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
     var noProxyMessage by remember { mutableStateOf("") }
     var profiles by remember { mutableStateOf(emptyList<ProxyProfile>()) }
     var profileName by remember { mutableStateOf("") }
+    var activeProfileName by remember { mutableStateOf<String?>(null) }
     var profileMessage by remember { mutableStateOf("") }
     var profilesBusy by remember { mutableStateOf(false) }
     var diagnosticLoading by remember { mutableStateOf(false) }
@@ -492,12 +522,17 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                     port = imported.port.toString()
                     username = imported.username
                     password = ""
+                    dnsMode = imported.dnsMode
+                    customDnsHost = imported.customDnsHost
+                    customDnsPort = imported.customDnsPort.toString()
+                    activeProfileName = null
+                    profileName = ""
                     noProxy = imported.noProxy
                     perAppRoutingEnabled = imported.perAppRoutingEnabled
                     tunneledApps = imported.tunneledApps
                     diagnosticResult = null
                     error = ""
-                    fileMessage = "Конфигурация загружена. При необходимости введите учётные данные Squid и нажмите «Сохранить»."
+                    fileMessage = "Конфигурация загружена. При необходимости введите учётные данные прокси и нажмите «Сохранить»."
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
@@ -519,10 +554,15 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
             port = settings.port.toString()
             username = settings.username
             password = settings.password
+            dnsMode = settings.dnsMode
+            customDnsHost = settings.customDnsHost
+            customDnsPort = settings.customDnsPort.toString()
             noProxy = settings.noProxy
             perAppRoutingEnabled = settings.perAppRoutingEnabled
             tunneledApps = settings.tunneledApps
             profiles = saved.profiles
+            activeProfileName = saved.activeProfileName
+            profileName = saved.activeProfileName.orEmpty()
             val cache = NoProxyList.cached(context)
             noProxyMessage = cache?.let {
                 "Кэш списка с сервера сохранён ${formatNoProxyTimestamp(it.updatedAt)}"
@@ -549,10 +589,15 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                 port = defaults.port.toString()
                 username = defaults.username
                 password = defaults.password
+                dnsMode = defaults.dnsMode
+                customDnsHost = defaults.customDnsHost
+                customDnsPort = defaults.customDnsPort.toString()
                 noProxy = defaults.noProxy
                 perAppRoutingEnabled = defaults.perAppRoutingEnabled
                 tunneledApps = defaults.tunneledApps
                 profiles = emptyList()
+                activeProfileName = null
+                profileName = ""
                 settingsLoadFailed = false
                 loaded = true
                 error = ""
@@ -579,18 +624,37 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
             password = passwordValue,
             noProxy = noProxy,
             perAppRoutingEnabled = perAppRoutingEnabled,
-            tunneledApps = tunneledApps
+            tunneledApps = tunneledApps,
+            dnsMode = dnsMode,
+            customDnsHost = customDnsHost.trim(),
+            customDnsPort = customDnsPort.toIntOrNull() ?: 443
         )
 
-    fun applyProfile(settings: ProxySettings) {
+    fun validateDnsSettings(): String? {
+        if (dnsMode != DnsMode.CUSTOM) return null
+        if (!isValidDohHost(customDnsHost)) return "Укажите корректный адрес DoH-сервера"
+        val customPort = customDnsPort.toIntOrNull()
+        if (customPort == null || customPort !in 1..65535) {
+            return "Порт DoH-сервера должен быть от 1 до 65535"
+        }
+        return null
+    }
+
+    fun applyProfile(profile: ProxyProfile) {
+        val settings = profile.settings
         protocol = settings.protocol
         host = settings.host
         port = settings.port.toString()
         username = settings.username
         password = settings.password
+        dnsMode = settings.dnsMode
+        customDnsHost = settings.customDnsHost
+        customDnsPort = settings.customDnsPort.toString()
         noProxy = settings.noProxy
         perAppRoutingEnabled = settings.perAppRoutingEnabled
         tunneledApps = settings.tunneledApps
+        profileName = profile.name
+        activeProfileName = profile.name
         diagnosticResult = null
         profileMessage = "Профиль применён."
         error = ""
@@ -598,6 +662,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
 
     fun saveCurrentProfile() {
         val portNumber = port.toIntOrNull()
+        val dnsError = validateDnsSettings()
         when {
             profileName.isBlank() -> error = "Введите название профиля"
             host.isBlank() -> error = "Введите сервер перед сохранением профиля"
@@ -605,6 +670,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                 error = "Порт должен быть от 1 до 65535"
             username.isBlank() != password.isBlank() ->
                 error = "Заполните оба поля или оставьте логин и пароль пустыми"
+            dnsError != null -> error = dnsError
             perAppRoutingEnabled && tunneledApps.isEmpty() ->
                 error = "Выберите хотя бы одно приложение или выключите режим"
             else -> {
@@ -637,6 +703,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
         scope.launch {
             try {
                 profiles = SettingsStore.deleteProfile(context, name)
+                if (activeProfileName == name) activeProfileName = null
                 profileMessage = "Профиль удалён."
                 error = ""
             } catch (exception: CancellationException) {
@@ -715,7 +782,12 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
     fun saveSettings(portNumber: Int) {
         scope.launch {
             try {
-                SettingsStore.save(context, currentProxySettings(portNumber), profiles)
+                SettingsStore.save(
+                    context,
+                    currentProxySettings(portNumber),
+                    profiles,
+                    activeProfileName
+                )
                 val vpnRunning = TunnelState.isRunning.value
                 if (vpnRunning) startVpnService(context)
                 onSaved()
@@ -789,6 +861,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
             )
         }
         Spacer(Modifier.height(16.dp))
+        SettingsSectionHeader("Настройки профиля")
         Text("Протокол")
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -827,6 +900,68 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error
             )
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("DNS через DoH")
+        Spacer(Modifier.height(4.dp))
+        Box(modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = { dnsMenuExpanded = true },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = loaded
+            ) {
+                Text(dnsMode.label)
+            }
+            DropdownMenu(
+                expanded = dnsMenuExpanded,
+                onDismissRequest = { dnsMenuExpanded = false }
+            ) {
+                DnsMode.entries.forEach { mode ->
+                    DropdownMenuItem(
+                        text = { Text(mode.label) },
+                        onClick = {
+                            dnsMode = mode
+                            dnsMenuExpanded = false
+                            error = ""
+                        }
+                    )
+                }
+            }
+        }
+        when (dnsMode) {
+            DnsMode.NONE -> Text(
+                "DoH отключён; используется обычное DNS-разрешение Android.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            DnsMode.GOOGLE, DnsMode.CLOUDFLARE -> Text(
+                "DNS-запросы отправляются по HTTPS напрямую к выбранному провайдеру.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            DnsMode.CUSTOM -> {
+                OutlinedTextField(
+                    value = customDnsHost,
+                    onValueChange = { customDnsHost = it.trim() },
+                    label = { Text("Адрес DoH-сервера") },
+                    supportingText = { Text("Имя сервера или IPv4; используется путь /dns-query") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = loaded
+                )
+                OutlinedTextField(
+                    value = customDnsPort,
+                    onValueChange = { customDnsPort = it.filter(Char::isDigit).take(5) },
+                    label = { Text("Порт DoH-сервера") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = loaded
+                )
+                Text(
+                    "Для доменного адреса IP сервера предварительно определяется системным DNS. " +
+                        "Чтобы избежать этого bootstrap-запроса, укажите IPv4.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
@@ -882,7 +1017,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Text("Профили прокси")
         Text(
-            "Пароли профилей хранятся в зашифрованном хранилище приложения.",
+            "Профили включают индивидуальные DNS/DoH-настройки; пароли хранятся в зашифрованном хранилище.",
             style = MaterialTheme.typography.bodySmall
         )
         OutlinedTextField(
@@ -915,7 +1050,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                         horizontalArrangement = Arrangement.End
                     ) {
                         TextButton(
-                            onClick = { applyProfile(profile.settings) },
+                            onClick = { applyProfile(profile) },
                             enabled = loaded && !profilesBusy
                         ) {
                             Text("Применить")
@@ -952,7 +1087,8 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                 }
             )
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(16.dp))
+        SettingsSectionHeader("Сайты и приложения")
         OutlinedTextField(
             value = noProxy,
             onValueChange = { noProxy = it },
@@ -1103,8 +1239,14 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
             OutlinedButton(
                 onClick = {
                     val portNumber = port.toIntOrNull()
+                    val dnsError = validateDnsSettings()
+                    val exportName = profileName.trim().ifBlank { activeProfileName.orEmpty() }
                     if (portNumber == null || portNumber !in 1..65535) {
                         error = "Порт должен быть от 1 до 65535"
+                    } else if (dnsError != null) {
+                        error = dnsError
+                    } else if (exportName.isBlank()) {
+                        error = "Укажите имя профиля для экспорта"
                     } else {
                         pendingExport = ProxySettings(
                             protocol = protocol,
@@ -1114,11 +1256,14 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                             password = password,
                             noProxy = noProxy,
                             perAppRoutingEnabled = perAppRoutingEnabled,
-                            tunneledApps = tunneledApps
+                            tunneledApps = tunneledApps,
+                            dnsMode = dnsMode,
+                            customDnsHost = customDnsHost.trim(),
+                            customDnsPort = customDnsPort.toIntOrNull() ?: 443
                         )
                         error = ""
                         fileMessage = ""
-                        exportLauncher.launch(proxyConfigFileName(host, username))
+                        exportLauncher.launch(proxyConfigFileName(exportName))
                     }
                 },
                 enabled = loaded,
@@ -1139,7 +1284,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
             }
         }
         Text(
-            "Файл конфигурации не содержит пароль Squid.",
+            "Пароль прокси не сохраняется в файле и после импорта вводится отдельно.",
             style = MaterialTheme.typography.bodySmall
         )
         if (fileMessage.isNotBlank()) {
@@ -1154,11 +1299,13 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
         Button(
             onClick = {
                 val portNumber = port.toIntOrNull()
+                val dnsError = validateDnsSettings()
                 error = when {
                     host.trim().isEmpty() -> "Введите сервер"
                     portNumber == null || portNumber !in 1..65535 -> "Порт должен быть от 1 до 65535"
                     username.isBlank() != password.isBlank() ->
                         "Заполните оба поля или оставьте логин и пароль пустыми"
+                    dnsError != null -> dnsError
                     perAppRoutingEnabled && tunneledApps.isEmpty() ->
                         "Выберите хотя бы одно приложение или выключите режим"
                     else -> ""

@@ -32,8 +32,12 @@ import java.io.OutputStream
 import java.io.SequenceInputStream
 import java.net.*
 import java.net.Inet4Address
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.SynchronousQueue
@@ -68,6 +72,8 @@ class ProxyVpnService : VpnService() {
     private var pfd: ParcelFileDescriptor? = null
     private var socksServer: ServerSocket? = null
     private var pool: ExecutorService? = null
+    private val activeSocksClients = ConcurrentHashMap.newKeySet<Socket>()
+    private val activeUdpRelays = ConcurrentHashMap.newKeySet<DatagramSocket>()
     private var healthJob: Job? = null
     private var trafficJob: Job? = null
     private val healthCheckMutex = Mutex()
@@ -173,6 +179,9 @@ class ProxyVpnService : VpnService() {
             .addAddress("10.8.0.2", 32)
             .addRoute("0.0.0.0", 0)
             .allowFamily(OsConstants.AF_INET)
+        if (settings.dnsMode != DnsMode.NONE) {
+            builder.addDnsServer("10.8.0.2")
+        }
         try {
             if (settings.perAppRoutingEnabled) {
                 val selectedApps = settings.tunneledApps.filter { it != packageName }
@@ -281,7 +290,8 @@ class ProxyVpnService : VpnService() {
                 "  address: 127.0.0.1\n" +
                 "  port: ${server.localPort}\n" +
                 "  username: $socksUsername\n" +
-                "  password: $socksPassword\n",
+                "  password: $socksPassword\n" +
+                if (settings.dnsMode == DnsMode.NONE) "" else "  udp: udp\n",
             Charsets.UTF_8
         )
 
@@ -301,9 +311,11 @@ class ProxyVpnService : VpnService() {
             while (!server.isClosed) {
                 try {
                     val client = server.accept()
+                    activeSocksClients.add(client)
                     try {
                         clientPool.execute { handleSocksClient(client) }
                     } catch (_: RejectedExecutionException) {
+                        activeSocksClients.remove(client)
                         try {
                             client.close()
                         } catch (_: Exception) {
@@ -382,6 +394,20 @@ class ProxyVpnService : VpnService() {
         networkCallback = null
         pool?.shutdownNow()
         pool = null
+        activeSocksClients.toList().forEach { client ->
+            try {
+                client.close()
+            } catch (_: Exception) {
+            }
+        }
+        activeSocksClients.clear()
+        activeUdpRelays.toList().forEach { relay ->
+            try {
+                relay.close()
+            } catch (_: Exception) {
+            }
+        }
+        activeUdpRelays.clear()
         socksServer?.close()
         socksServer = null
         stopNativeTunnel()
@@ -493,7 +519,8 @@ class ProxyVpnService : VpnService() {
 
             val header = ByteArray(4)
             if (readExactly(input, header) != 4 || header[0].toInt() != 5) return
-            if (header[1].toInt() != 1) {
+            val command = header[1].toInt() and 0xff
+            if (command != 1 && command != 3) {
                 output.write(byteArrayOf(5, 7, 0, 1, 0, 0, 0, 0, 0, 0))
                 output.flush()
                 return
@@ -526,12 +553,22 @@ class ProxyVpnService : VpnService() {
             val portBytes = ByteArray(2)
             if (readExactly(input, portBytes) != 2) return
             val port = ((portBytes[0].toInt() and 0xff) shl 8) or (portBytes[1].toInt() and 0xff)
+            if (command == 3) {
+                if (settings.dnsMode == DnsMode.NONE) {
+                    output.write(byteArrayOf(5, 7, 0, 1, 0, 0, 0, 0, 0, 0))
+                    output.flush()
+                    return
+                }
+                handleSocksUdpAssociate(client, input, output)
+                return
+            }
             output.write(byteArrayOf(5, 0, 0, 1, 0, 0, 0, 0, 0, 0))
             output.flush()
 
             routeTcp(client, input, output, host, destination, port)
         } catch (_: Exception) {
         } finally {
+            activeSocksClients.remove(client)
             try {
                 client.close()
             } catch (_: Exception) {
@@ -564,6 +601,10 @@ class ProxyVpnService : VpnService() {
         destination: InetAddress?,
         port: Int
     ) {
+        if (settings.dnsMode != DnsMode.NONE && port == 53) {
+            handleDnsOverTcp(input, output)
+            return
+        }
         val noProxy = ProxyBridge.isNoProxy(settings.noProxy, host, destination)
         if (noProxy) {
             openDirect(client, input, output, host, destination, port)
@@ -582,6 +623,137 @@ class ProxyVpnService : VpnService() {
         } else {
             handleHttpsProxy(client, input, output, host, destination)
         }
+    }
+
+    private fun handleDnsOverTcp(
+        input: InputStream,
+        output: OutputStream
+    ) {
+        val lengthBytes = ByteArray(2)
+        while (readExactly(input, lengthBytes) == lengthBytes.size) {
+            val length = ((lengthBytes[0].toInt() and 0xff) shl 8) or
+                (lengthBytes[1].toInt() and 0xff)
+            if (length !in DnsPacket.HEADER_SIZE..DnsPacket.MAX_MESSAGE_SIZE) return
+            val query = ByteArray(length)
+            if (readExactly(input, query) != length) return
+            val response = try {
+                DohResolver.resolve(query, settings, ::protect)
+            } catch (exception: Exception) {
+                reportProxyTrafficError(
+                    "Ошибка DoH: ${exception.localizedMessage ?: exception.javaClass.simpleName}"
+                )
+                DnsPacket.servFail(query) ?: return
+            }
+            output.write(byteArrayOf((response.size ushr 8).toByte(), response.size.toByte()))
+            output.write(response)
+            output.flush()
+            uploadedBytes.addAndGet(query.size.toLong() + 2)
+            downloadedBytes.addAndGet(response.size.toLong() + 2)
+        }
+    }
+
+    private data class SocksUdpDatagram(
+        val responseHeader: ByteArray,
+        val destinationPort: Int,
+        val dnsPayload: ByteArray
+    )
+
+    private fun handleSocksUdpAssociate(
+        client: Socket,
+        controlInput: InputStream,
+        output: OutputStream
+    ) {
+        val relay = try {
+            DatagramSocket(null).apply {
+                bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
+                soTimeout = 1_000
+            }
+        } catch (_: Exception) {
+            output.write(byteArrayOf(5, 1, 0, 1, 0, 0, 0, 0, 0, 0))
+            output.flush()
+            return
+        }
+        activeUdpRelays.add(relay)
+        try {
+            val port = relay.localPort
+            output.write(
+                byteArrayOf(
+                    5, 0, 0, 1, 127, 0, 0, 1,
+                    (port ushr 8).toByte(), port.toByte()
+                )
+            )
+            output.flush()
+            client.soTimeout = 1_000
+            var clientUdpPort: Int? = null
+            while (!client.isClosed && !relay.isClosed) {
+                val packet = DatagramPacket(ByteArray(65_535), 65_535)
+                try {
+                    relay.receive(packet)
+                } catch (_: SocketTimeoutException) {
+                    try {
+                        if (controlInput.read() < 0) return
+                        return
+                    } catch (_: SocketTimeoutException) {
+                        continue
+                    }
+                }
+                if (!packet.address.isLoopbackAddress) continue
+                if (clientUdpPort == null) clientUdpPort = packet.port
+                if (clientUdpPort != packet.port) continue
+                val request = parseSocksUdpPacket(packet.data, packet.length) ?: continue
+                if (request.destinationPort != 53) continue
+                val response = try {
+                    DohResolver.resolve(request.dnsPayload, settings, ::protect)
+                } catch (exception: Exception) {
+                    reportProxyTrafficError(
+                        "Ошибка DoH: ${exception.localizedMessage ?: exception.javaClass.simpleName}"
+                    )
+                    DnsPacket.servFail(request.dnsPayload) ?: continue
+                }
+                val responsePayload = if (request.responseHeader.size + response.size > 65_507) {
+                    DnsPacket.servFail(request.dnsPayload) ?: continue
+                } else {
+                    response
+                }
+                val responsePacket = request.responseHeader + responsePayload
+                relay.send(
+                    DatagramPacket(
+                        responsePacket,
+                        responsePacket.size,
+                        packet.address,
+                        packet.port
+                    )
+                )
+                uploadedBytes.addAndGet(request.dnsPayload.size.toLong())
+                downloadedBytes.addAndGet(response.size.toLong())
+            }
+        } finally {
+            activeUdpRelays.remove(relay)
+            relay.close()
+        }
+    }
+
+    private fun parseSocksUdpPacket(bytes: ByteArray, length: Int): SocksUdpDatagram? {
+        if (length < 10 || bytes[0] != 0.toByte() || bytes[1] != 0.toByte() ||
+            bytes[2] != 0.toByte()
+        ) return null
+        var index = 4
+        when (bytes[3].toInt() and 0xff) {
+            1 -> index += 4
+            3 -> {
+                if (index >= length) return null
+                index += 1 + (bytes[index].toInt() and 0xff)
+            }
+            4 -> index += 16
+            else -> return null
+        }
+        if (index + 2 >= length) return null
+        val destinationPort = ((bytes[index].toInt() and 0xff) shl 8) or
+            (bytes[index + 1].toInt() and 0xff)
+        val payloadOffset = index + 2
+        val payload = bytes.copyOfRange(payloadOffset, length)
+        if (!DnsPacket.isQuery(payload)) return null
+        return SocksUdpDatagram(bytes.copyOfRange(0, payloadOffset), destinationPort, payload)
     }
 
     private fun openDirect(

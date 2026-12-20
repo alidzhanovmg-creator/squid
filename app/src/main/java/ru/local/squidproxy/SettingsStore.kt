@@ -28,7 +28,10 @@ data class ProxySettings(
     val password: String = "",
     val noProxy: String = "localhost, 127.0.0.1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16",
     val perAppRoutingEnabled: Boolean = false,
-    val tunneledApps: Set<String> = emptySet()
+    val tunneledApps: Set<String> = emptySet(),
+    val dnsMode: DnsMode = DnsMode.NONE,
+    val customDnsHost: String = "",
+    val customDnsPort: Int = 443
 )
 
 data class ProxyProfile(
@@ -38,7 +41,8 @@ data class ProxyProfile(
 
 data class SavedSettings(
     val proxy: ProxySettings,
-    val profiles: List<ProxyProfile>
+    val profiles: List<ProxyProfile>,
+    val activeProfileName: String? = null
 )
 
 class SavedSettingsCorruptException(cause: Throwable) : IOException(
@@ -67,7 +71,9 @@ object SettingsStore {
             val json = JSONObject(String(cipher.doFinal(ciphertext), Charsets.UTF_8))
             SavedSettings(
                 proxy = readSettings(json),
-                profiles = readProfiles(json.optJSONArray("profiles"))
+                profiles = readProfiles(json.optJSONArray("profiles")),
+                activeProfileName = json.optString("activeProfileName").trim()
+                    .takeIf(String::isNotEmpty)
             )
         } catch (exception: Exception) {
             throw SavedSettingsCorruptException(exception)
@@ -77,11 +83,13 @@ object SettingsStore {
     suspend fun save(
         context: Context,
         settings: ProxySettings,
-        profiles: List<ProxyProfile>? = null
+        profiles: List<ProxyProfile>? = null,
+        activeProfileName: String? = null
     ) = withContext(Dispatchers.IO) {
         val savedProfiles = profiles ?: loadAll(context).profiles
         val json = writeSettings(settings)
             .put("profiles", writeProfiles(savedProfiles))
+            .put("activeProfileName", activeProfileName)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getKey())
         val iv = cipher.iv ?: throw GeneralSecurityException("Android Keystore did not provide an IV")
@@ -103,14 +111,15 @@ object SettingsStore {
         val updatedProfiles = saved.profiles
             .filterNot { it.name.equals(normalizedName, ignoreCase = true) } +
             ProxyProfile(normalizedName, settings)
-        save(context, saved.proxy, updatedProfiles)
+        save(context, saved.proxy, updatedProfiles, saved.activeProfileName)
         return updatedProfiles
     }
 
     suspend fun deleteProfile(context: Context, name: String): List<ProxyProfile> {
         val saved = loadAll(context)
         val updatedProfiles = saved.profiles.filterNot { it.name == name }
-        save(context, saved.proxy, updatedProfiles)
+        val activeProfileName = saved.activeProfileName?.takeUnless { it == name }
+        save(context, saved.proxy, updatedProfiles, activeProfileName)
         return updatedProfiles
     }
 
@@ -138,8 +147,11 @@ object SettingsStore {
                             }
                         }
                     }
-                    ?: emptySet()
-            )
+                    ?: emptySet(),
+            dnsMode = DnsMode.fromStorage(json.optString("dnsMode", DnsMode.NONE.name)),
+            customDnsHost = json.optString("customDnsHost").trim(),
+            customDnsPort = json.optInt("customDnsPort", 443).coerceIn(1, 65535)
+        )
 
     private fun readProfiles(array: JSONArray?): List<ProxyProfile> =
         buildList {
@@ -175,6 +187,9 @@ object SettingsStore {
             .put("noProxy", settings.noProxy)
             .put("perAppRoutingEnabled", settings.perAppRoutingEnabled)
             .put("tunneledApps", JSONArray(settings.tunneledApps.sorted()))
+            .put("dnsMode", settings.dnsMode.name)
+            .put("customDnsHost", settings.customDnsHost)
+            .put("customDnsPort", settings.customDnsPort)
 
     object ProxyConfigFile {
         private const val FORMAT_VERSION = 1
@@ -191,6 +206,9 @@ object SettingsStore {
                     .put("noProxy", settings.noProxy)
                     .put("perAppRoutingEnabled", settings.perAppRoutingEnabled)
                     .put("tunneledApps", JSONArray(settings.tunneledApps.sorted()))
+                    .put("dnsMode", settings.dnsMode.name)
+                    .put("customDnsHost", settings.customDnsHost)
+                    .put("customDnsPort", settings.customDnsPort)
                 val output = context.contentResolver.openOutputStream(uri, "wt")
                     ?: throw IOException("Не удалось открыть файл для записи")
                 output.use {
@@ -230,6 +248,20 @@ object SettingsStore {
             require(port in 1..65535) {
                 "Порт должен быть от 1 до 65535"
             }
+            val dnsModeValue = json.optString("dnsMode", DnsMode.NONE.name)
+            val dnsMode = if (dnsModeValue == "PROFILE_PROXY") DnsMode.NONE else
+                DnsMode.entries.firstOrNull { it.name == dnsModeValue }
+                ?: throw IllegalArgumentException("Неизвестный режим DNS")
+            val customDnsHost = json.optString("customDnsHost").trim()
+            val customDnsPort = json.optInt("customDnsPort", 443)
+            if (dnsMode == DnsMode.CUSTOM) {
+                require(isValidDohHost(customDnsHost)) {
+                    "Укажите корректный адрес DoH-сервера"
+                }
+                require(customDnsPort in 1..65535) {
+                    "Порт DoH-сервера должен быть от 1 до 65535"
+                }
+            }
             val apps = json.optJSONArray("tunneledApps")?.let { array ->
                 buildSet {
                     for (index in 0 until array.length()) {
@@ -245,7 +277,10 @@ object SettingsStore {
                 password = "",
                 noProxy = json.optString("noProxy", ProxySettings().noProxy),
                 perAppRoutingEnabled = json.optBoolean("perAppRoutingEnabled", false),
-                tunneledApps = apps
+                tunneledApps = apps,
+                dnsMode = dnsMode,
+                customDnsHost = customDnsHost,
+                customDnsPort = customDnsPort.coerceIn(1, 65535)
             )
         }
     }
