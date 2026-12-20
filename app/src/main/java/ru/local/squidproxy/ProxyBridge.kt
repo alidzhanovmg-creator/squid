@@ -183,6 +183,43 @@ object ProxyBridge {
         skipExactly(input, 2)
     }
 
+    fun establishHttpConnectTunnel(
+        socket: Socket,
+        targetHost: String,
+        targetPort: Int,
+        username: String,
+        password: String,
+        timeoutMs: Int = 5_000
+    ) {
+        if (targetPort !in 1..65535) throw IOException("Некорректный порт назначения")
+        socket.soTimeout = timeoutMs
+        val request = buildString {
+            append("CONNECT $targetHost:$targetPort HTTP/1.1\r\n")
+            append("Host: $targetHost:$targetPort\r\n")
+            authorizationHeader(username, password)?.let { append("$it\r\n") }
+            append("Proxy-Connection: keep-alive\r\n\r\n")
+        }
+        socket.getOutputStream().apply {
+            write(request.toByteArray(Charsets.US_ASCII))
+            flush()
+        }
+        val response = readHttpHeaders(socket.getInputStream(), maxBytes = 16 * 1024)
+        val statusLine = String(response, Charsets.ISO_8859_1)
+            .lineSequence()
+            .firstOrNull()
+        val statusCode = statusLine
+            ?.takeIf { it.startsWith("HTTP/") }
+            ?.split(Regex("\\s+"))
+            ?.getOrNull(1)
+            ?.toIntOrNull()
+        if (statusCode !in 200..299) {
+            throw IOException(
+                if (statusCode == null) "Прокси вернул некорректный ответ на CONNECT" else
+                    "Прокси отклонил CONNECT: HTTP $statusCode"
+            )
+        }
+    }
+
     private fun encodeSocks5Address(host: String): ByteArray {
         val normalizedHost = host.trim().removePrefix("[").removeSuffix("]")
         parseLiteralIPv4(normalizedHost)?.let { address ->

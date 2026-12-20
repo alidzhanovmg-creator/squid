@@ -4,8 +4,6 @@ import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
 import java.net.IDN
-import java.net.InetAddress
-import java.net.InetSocketAddress
 import java.net.Socket
 import javax.net.ssl.SSLParameters
 import javax.net.ssl.SSLSocket
@@ -19,8 +17,7 @@ internal object DohResolver {
 
     private data class Endpoint(
         val host: String,
-        val port: Int,
-        val bootstrapIps: List<String>
+        val port: Int
     )
 
     fun resolve(
@@ -30,34 +27,18 @@ internal object DohResolver {
     ): ByteArray {
         if (!DnsPacket.isQuery(query)) throw IOException("Некорректный DNS-запрос")
         val endpoint = endpoint(settings)
-        var failure: Exception? = null
-        val addresses = endpoint.bootstrapIps.ifEmpty {
-            listOfNotNull(ProxyBridge.resolveIPv4(endpoint.host)?.hostAddress)
-        }
-        for (address in addresses) {
-            try {
-                return request(query, endpoint, address, protectSocket)
-            } catch (exception: Exception) {
-                failure = exception
-            }
-        }
-        throw IOException(
-            "DoH-сервер ${endpoint.host} недоступен",
-            failure
-        )
+        return request(query, endpoint, settings, protectSocket)
     }
 
     private fun endpoint(settings: ProxySettings): Endpoint =
         when (settings.dnsMode) {
             DnsMode.GOOGLE -> Endpoint(
                 host = "dns.google",
-                port = 443,
-                bootstrapIps = listOf("8.8.8.8", "8.8.4.4")
+                port = 443
             )
             DnsMode.CLOUDFLARE -> Endpoint(
                 host = "cloudflare-dns.com",
-                port = 443,
-                bootstrapIps = listOf("1.1.1.1", "1.0.0.1")
+                port = 443
             )
             DnsMode.CUSTOM -> {
                 if (!isValidDohHost(settings.customDnsHost) ||
@@ -67,8 +48,7 @@ internal object DohResolver {
                 }
                 Endpoint(
                     IDN.toASCII(settings.customDnsHost.trim()),
-                    settings.customDnsPort,
-                    emptyList()
+                    settings.customDnsPort
                 )
             }
             DnsMode.NONE -> throw IOException("DoH отключён")
@@ -77,21 +57,14 @@ internal object DohResolver {
     private fun request(
         query: ByteArray,
         endpoint: Endpoint,
-        bootstrapIp: String,
+        settings: ProxySettings,
         protectSocket: (Socket) -> Boolean
     ): ByteArray {
-        val raw = Socket()
+        val upstream = connectThroughProfile(settings, endpoint, protectSocket)
         var tls: SSLSocket? = null
         try {
-            if (!protectSocket(raw)) {
-                throw IOException("Не удалось защитить DoH-соединение от VPN-маршрутизации")
-            }
-            raw.connect(
-                InetSocketAddress(InetAddress.getByName(bootstrapIp), endpoint.port),
-                CONNECT_TIMEOUT_MS
-            )
             val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
-                .createSocket(raw, endpoint.host, endpoint.port, true) as SSLSocket
+                .createSocket(upstream, endpoint.host, endpoint.port, true) as SSLSocket
             tls = ssl
             ssl.soTimeout = READ_TIMEOUT_MS
             ssl.sslParameters = SSLParameters().apply {
@@ -124,9 +97,66 @@ internal object DohResolver {
             return response
         } finally {
             try {
-                (tls ?: raw).close()
+                (tls ?: upstream).close()
             } catch (_: IOException) {
             }
+        }
+    }
+
+    private fun connectThroughProfile(
+        settings: ProxySettings,
+        endpoint: Endpoint,
+        protectSocket: (Socket) -> Boolean
+    ): Socket {
+        if (settings.protocol == "SOCKS5") {
+            return ProxyBridge.socks5SocketFor(
+                proxyHost = settings.host,
+                proxyPort = settings.port,
+                targetHost = endpoint.host,
+                targetPort = endpoint.port,
+                username = settings.username,
+                password = settings.password,
+                timeoutMs = CONNECT_TIMEOUT_MS,
+                protectSocket = protectSocket
+            ) ?: throw IOException(
+                "Не удалось подключиться к SOCKS5-серверу ${settings.host}:${settings.port}"
+            )
+        }
+
+        val proxySocket = when (settings.protocol) {
+            "HTTP" -> ProxyBridge.socketFor(
+                settings.host,
+                settings.port,
+                timeoutMs = CONNECT_TIMEOUT_MS,
+                protectSocket = protectSocket
+            )
+            "HTTPS" -> ProxyBridge.sslSocketFor(
+                settings.host,
+                settings.port,
+                timeoutMs = CONNECT_TIMEOUT_MS,
+                protectSocket = protectSocket
+            )
+            else -> throw IOException("Неизвестный протокол прокси")
+        } ?: throw IOException(
+            "Не удалось подключиться к прокси ${settings.host}:${settings.port}"
+        )
+
+        try {
+            ProxyBridge.establishHttpConnectTunnel(
+                proxySocket,
+                endpoint.host,
+                endpoint.port,
+                settings.username,
+                settings.password,
+                CONNECT_TIMEOUT_MS
+            )
+            return proxySocket
+        } catch (exception: Exception) {
+            try {
+                proxySocket.close()
+            } catch (_: IOException) {
+            }
+            throw exception
         }
     }
 

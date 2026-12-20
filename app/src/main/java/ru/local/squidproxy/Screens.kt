@@ -228,7 +228,7 @@ fun MainScreen(onOpenSettings: () -> Unit, activity: MainActivity) {
 
     LaunchedEffect(context) {
         try {
-            activeProfileName = SettingsStore.loadAll(context).activeProfileName
+            activeProfileName = SettingsStore.loadAll(context).resolveActiveProfileName()
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
@@ -561,8 +561,8 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
             perAppRoutingEnabled = settings.perAppRoutingEnabled
             tunneledApps = settings.tunneledApps
             profiles = saved.profiles
-            activeProfileName = saved.activeProfileName
-            profileName = saved.activeProfileName.orEmpty()
+            activeProfileName = saved.resolveActiveProfileName()
+            profileName = activeProfileName.orEmpty()
             val cache = NoProxyList.cached(context)
             noProxyMessage = cache?.let {
                 "Кэш списка с сервера сохранён ${formatNoProxyTimestamp(it.updatedAt)}"
@@ -934,7 +934,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall
             )
             DnsMode.GOOGLE, DnsMode.CLOUDFLARE -> Text(
-                "DNS-запросы отправляются по HTTPS напрямую к выбранному провайдеру.",
+                "DoH-запросы к выбранному провайдеру проходят через текущий прокси-профиль.",
                 style = MaterialTheme.typography.bodySmall
             )
             DnsMode.CUSTOM -> {
@@ -957,8 +957,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                     enabled = loaded
                 )
                 Text(
-                    "Для доменного адреса IP сервера предварительно определяется системным DNS. " +
-                        "Чтобы избежать этого bootstrap-запроса, укажите IPv4.",
+                    "Адрес DoH-сервера разрешается текущим прокси-профилем.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }

@@ -45,6 +45,14 @@ data class SavedSettings(
     val activeProfileName: String? = null
 )
 
+internal fun SavedSettings.resolveActiveProfileName(): String? {
+    val explicitlyActive = activeProfileName?.let { activeName ->
+        profiles.firstOrNull { it.name.equals(activeName, ignoreCase = true) }?.name
+    }
+    return explicitlyActive
+        ?: profiles.singleOrNull { it.settings == proxy }?.name
+}
+
 class SavedSettingsCorruptException(cause: Throwable) : IOException(
     "Не удалось прочитать или расшифровать сохранённые настройки. Данные не удалены.",
     cause
