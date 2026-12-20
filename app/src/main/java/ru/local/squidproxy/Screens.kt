@@ -318,6 +318,9 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
     var noProxy by remember {
         mutableStateOf("localhost, 127.0.0.1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16")
     }
+    var loadServerNoProxy by remember { mutableStateOf(false) }
+    var loadingServerNoProxy by remember { mutableStateOf(false) }
+    var noProxyMessage by remember { mutableStateOf("") }
     var perAppRoutingEnabled by remember { mutableStateOf(false) }
     var tunneledApps by remember { mutableStateOf(emptySet<String>()) }
     var passwordVisible by remember { mutableStateOf(false) }
@@ -502,14 +505,39 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(
-                checked = false,
-                onCheckedChange = null,
-                enabled = false
+                checked = loadServerNoProxy,
+                onCheckedChange = { checked ->
+                    loadServerNoProxy = checked
+                    noProxyMessage = ""
+                    error = ""
+                    if (checked) {
+                        loadingServerNoProxy = true
+                        scope.launch {
+                            try {
+                                noProxy = NoProxyList.merge(noProxy, NoProxyList.fetch())
+                                noProxyMessage = "Список исключений с сервера добавлен."
+                            } catch (exception: CancellationException) {
+                                throw exception
+                            } catch (exception: Exception) {
+                                Log.e("SettingsScreen", "Failed to load server no-proxy list", exception)
+                                loadServerNoProxy = false
+                                error = "Не удалось загрузить исключения с сервера: " +
+                                    (exception.localizedMessage ?: exception.javaClass.simpleName)
+                            } finally {
+                                loadingServerNoProxy = false
+                            }
+                        }
+                    }
+                },
+                enabled = loaded && !loadingServerNoProxy
             )
             Text(
-                "Подгрузить исключения с сервера",
+                if (loadingServerNoProxy) "Загружаем исключения с сервера…" else "Подгрузить исключения с сервера",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        if (noProxyMessage.isNotBlank()) {
+            Text(noProxyMessage, style = MaterialTheme.typography.bodySmall)
         }
         Spacer(Modifier.height(16.dp))
         Row(
