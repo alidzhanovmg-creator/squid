@@ -642,22 +642,37 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
 
     fun applyProfile(profile: ProxyProfile) {
         val settings = profile.settings
-        protocol = settings.protocol
-        host = settings.host
-        port = settings.port.toString()
-        username = settings.username
-        password = settings.password
-        dnsMode = settings.dnsMode
-        customDnsHost = settings.customDnsHost
-        customDnsPort = settings.customDnsPort.toString()
-        noProxy = settings.noProxy
-        perAppRoutingEnabled = settings.perAppRoutingEnabled
-        tunneledApps = settings.tunneledApps
-        profileName = profile.name
-        activeProfileName = profile.name
-        diagnosticResult = null
-        profileMessage = "Профиль применён."
-        error = ""
+        profilesBusy = true
+        scope.launch {
+            try {
+                SettingsStore.save(context, settings, profiles, profile.name)
+                protocol = settings.protocol
+                host = settings.host
+                port = settings.port.toString()
+                username = settings.username
+                password = settings.password
+                dnsMode = settings.dnsMode
+                customDnsHost = settings.customDnsHost
+                customDnsPort = settings.customDnsPort.toString()
+                noProxy = settings.noProxy
+                perAppRoutingEnabled = settings.perAppRoutingEnabled
+                tunneledApps = settings.tunneledApps
+                profileName = profile.name
+                activeProfileName = profile.name
+                diagnosticResult = null
+                profileMessage = "Профиль выбран и сохранён как рабочий."
+                error = ""
+                if (TunnelState.isRunning.value) startVpnService(context)
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                Log.e("SettingsScreen", "Failed to activate proxy profile", exception)
+                error = "Не удалось активировать профиль: " +
+                    (exception.localizedMessage ?: exception.javaClass.simpleName)
+            } finally {
+                profilesBusy = false
+            }
+        }
     }
 
     fun saveCurrentProfile() {
@@ -1052,7 +1067,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                             onClick = { applyProfile(profile) },
                             enabled = loaded && !profilesBusy
                         ) {
-                            Text("Применить")
+                            Text("Сделать рабочим")
                         }
                         TextButton(
                             onClick = { deleteProxyProfile(profile.name) },
