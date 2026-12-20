@@ -25,24 +25,36 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.ByteArrayInputStream
-import java.io.BufferedReader
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.SequenceInputStream
 import java.net.*
 import java.net.Inet4Address
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.UUID
 
 data class StatusState(
     val status: String = "Отключено",
     val reason: String = ""
 )
 
+data class TrafficStats(
+    val uploadedBytes: Long = 0,
+    val downloadedBytes: Long = 0
+)
+
 object TunnelState {
     val status = MutableStateFlow(StatusState())
     val isRunning = MutableStateFlow(false)
+    val traffic = MutableStateFlow(TrafficStats())
     val stopCompleted = MutableSharedFlow<Unit>()
 }
 
@@ -57,7 +69,12 @@ class ProxyVpnService : VpnService() {
     private var socksServer: ServerSocket? = null
     private var pool: ExecutorService? = null
     private var healthJob: Job? = null
+    private var trafficJob: Job? = null
     private val healthCheckMutex = Mutex()
+    private val uploadedBytes = AtomicLong()
+    private val downloadedBytes = AtomicLong()
+    @Volatile private var localSocksUsername: String? = null
+    @Volatile private var localSocksPassword: String? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var settings = ProxySettings()
     private var terminalFailure: StatusState? = null
@@ -72,11 +89,29 @@ class ProxyVpnService : VpnService() {
         }
         stopRequested = false
         terminalFailure = null
+        createNotificationChannel()
+        startForeground(
+            NOTIFICATION_ID,
+            buildNotification(),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        )
         startJob?.cancel()
         startJob = scope.launch {
-            settings = SettingsStore.load(applicationContext)
-            currentCoroutineContext().ensureActive()
-            startTunnel()
+            try {
+                val newSettings = SettingsStore.load(applicationContext)
+                currentCoroutineContext().ensureActive()
+                startTunnel(newSettings)
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                Log.e("ProxyVpnService", "Failed to start VPN", exception)
+                stopTunnelAfterFailure(
+                    ProxyHealthCheckResult(
+                        "Ошибка запуска VPN",
+                        exception.localizedMessage ?: exception.javaClass.simpleName
+                    )
+                )
+            }
         }
         return START_NOT_STICKY
     }
@@ -106,20 +141,12 @@ class ProxyVpnService : VpnService() {
         super.onDestroy()
     }
 
-    private suspend fun startTunnel() {
-        stopTunnelResources()
+    private suspend fun startTunnel(newSettings: ProxySettings) {
         TunnelState.status.value = StatusState("Проверка...", "")
         TunnelState.isRunning.value = true
         ProxyQuickSettingsTileService.requestUpdate(this)
-        createNotificationChannel()
-        val notification = buildNotification()
-        startForeground(
-            NOTIFICATION_ID,
-            notification,
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-        )
 
-        val healthCheck = ProxyBridge.healthCheck(settings, ::protect)
+        val healthCheck = ProxyBridge.healthCheck(newSettings, ::protect)
         currentCoroutineContext().ensureActive()
         if (stopRequested) {
             stopTunnel()
@@ -132,6 +159,13 @@ class ProxyVpnService : VpnService() {
         if (healthCheck.status != "Подключено") {
             TunnelState.status.value = StatusState(healthCheck.status, healthCheck.reason)
         }
+
+        stopTunnelResources(updateState = false)
+        settings = newSettings
+        if (healthCheck.status == "Подключено") {
+            TunnelState.status.value = StatusState("Проверка...", "")
+        }
+        TunnelState.isRunning.value = true
 
         val builder = Builder()
             .setSession("Shmel Proxy")
@@ -225,8 +259,18 @@ class ProxyVpnService : VpnService() {
             return
         }
         val server = socksServer ?: return
-        pool = Executors.newCachedThreadPool()
+        pool = ThreadPoolExecutor(
+            0,
+            64,
+            60L,
+            TimeUnit.SECONDS,
+            SynchronousQueue()
+        )
         val clientPool = pool!!
+        val socksUsername = UUID.randomUUID().toString().replace("-", "")
+        val socksPassword = UUID.randomUUID().toString().replace("-", "")
+        localSocksUsername = socksUsername
+        localSocksPassword = socksPassword
 
         val config = File(cacheDir, "hev-socks5-tunnel.yaml")
         config.writeText(
@@ -235,7 +279,9 @@ class ProxyVpnService : VpnService() {
                 "  ipv4: 10.8.0.2\n" +
                 "socks5:\n" +
                 "  address: 127.0.0.1\n" +
-                "  port: ${server.localPort}\n",
+                "  port: ${server.localPort}\n" +
+                "  username: $socksUsername\n" +
+                "  password: $socksPassword\n",
             Charsets.UTF_8
         )
 
@@ -255,7 +301,14 @@ class ProxyVpnService : VpnService() {
             while (!server.isClosed) {
                 try {
                     val client = server.accept()
-                    clientPool.execute { handleSocksClient(client) }
+                    try {
+                        clientPool.execute { handleSocksClient(client) }
+                    } catch (_: RejectedExecutionException) {
+                        try {
+                            client.close()
+                        } catch (_: Exception) {
+                        }
+                    }
                 } catch (_: Exception) {
                     break
                 }
@@ -269,6 +322,15 @@ class ProxyVpnService : VpnService() {
             while (isActive && TunnelState.isRunning.value) {
                 delay(15_000)
                 runHealthCheck()
+            }
+        }
+        trafficJob = scope.launch {
+            while (isActive && TunnelState.isRunning.value) {
+                delay(1_000)
+                TunnelState.traffic.value = TrafficStats(
+                    uploadedBytes = uploadedBytes.get(),
+                    downloadedBytes = downloadedBytes.get()
+                )
             }
         }
     }
@@ -306,9 +368,14 @@ class ProxyVpnService : VpnService() {
         stopSelf()
     }
 
-    private fun stopTunnelResources() {
+    private fun stopTunnelResources(updateState: Boolean = true) {
         healthJob?.cancel()
         healthJob = null
+        trafficJob?.cancel()
+        trafficJob = null
+        uploadedBytes.set(0)
+        downloadedBytes.set(0)
+        TunnelState.traffic.value = TrafficStats()
         networkCallback?.let {
             (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it)
         }
@@ -318,12 +385,16 @@ class ProxyVpnService : VpnService() {
         socksServer?.close()
         socksServer = null
         stopNativeTunnel()
+        localSocksUsername = null
+        localSocksPassword = null
         // The native tunnel borrows this descriptor and leaves closing it to the caller.
         pfd?.close()
         pfd = null
-        TunnelState.status.value = StatusState("Отключено", "")
-        TunnelState.isRunning.value = false
-        ProxyQuickSettingsTileService.requestUpdate(this)
+        if (updateState) {
+            TunnelState.status.value = StatusState("Отключено", "")
+            TunnelState.isRunning.value = false
+            ProxyQuickSettingsTileService.requestUpdate(this)
+        }
     }
 
     private fun createNotificationChannel() {
@@ -408,16 +479,28 @@ class ProxyVpnService : VpnService() {
             val methodCount = hello[1].toInt() and 0xff
             val methods = ByteArray(methodCount)
             if (readExactly(input, methods) != methodCount) return
-            output.write(byteArrayOf(5, 0))
+            if (methods.none { (it.toInt() and 0xff) == 2 }) {
+                output.write(byteArrayOf(5, 0xff.toByte()))
+                output.flush()
+                return
+            }
+            output.write(byteArrayOf(5, 2))
             output.flush()
+            val authenticated = authenticateLocalSocks(input)
+            output.write(byteArrayOf(1, if (authenticated) 0 else 1))
+            output.flush()
+            if (!authenticated) return
 
             val header = ByteArray(4)
-            if (readExactly(input, header) != 4 || header[0].toInt() != 5 ||
-                header[1].toInt() != 1
-            ) return
+            if (readExactly(input, header) != 4 || header[0].toInt() != 5) return
+            if (header[1].toInt() != 1) {
+                output.write(byteArrayOf(5, 7, 0, 1, 0, 0, 0, 0, 0, 0))
+                output.flush()
+                return
+            }
             val atyp = header[3].toInt() and 0xff
             val host: String
-            val destination: InetAddress
+            val destination: InetAddress?
             when (atyp) {
                 0x01 -> {
                     val bytes = ByteArray(4)
@@ -432,7 +515,7 @@ class ProxyVpnService : VpnService() {
                     val bytes = ByteArray(lengthByte)
                     if (readExactly(input, bytes) != lengthByte) return
                     host = String(bytes, Charsets.US_ASCII)
-                    destination = ProxyBridge.resolveIPv4(host) ?: return
+                    destination = ProxyBridge.parseLiteralIPv4(host)
                 }
                 else -> {
                     output.write(byteArrayOf(5, 8, 0, 1, 0, 0, 0, 0, 0, 0))
@@ -456,16 +539,41 @@ class ProxyVpnService : VpnService() {
         }
     }
 
+    private fun authenticateLocalSocks(input: InputStream): Boolean {
+        val version = input.read()
+        val usernameLength = input.read()
+        if (version != 1 || usernameLength !in 1..255) return false
+        val username = ByteArray(usernameLength)
+        if (readExactly(input, username) != usernameLength) return false
+        val passwordLength = input.read()
+        if (passwordLength !in 1..255) return false
+        val password = ByteArray(passwordLength)
+        if (readExactly(input, password) != passwordLength) return false
+
+        val expectedUsername = localSocksUsername?.toByteArray(Charsets.UTF_8) ?: return false
+        val expectedPassword = localSocksPassword?.toByteArray(Charsets.UTF_8) ?: return false
+        return MessageDigest.isEqual(username, expectedUsername) and
+            MessageDigest.isEqual(password, expectedPassword)
+    }
+
     private fun routeTcp(
         client: Socket,
         input: InputStream,
         output: OutputStream,
         host: String,
-        destination: InetAddress,
+        destination: InetAddress?,
         port: Int
     ) {
         val noProxy = ProxyBridge.isNoProxy(settings.noProxy, host, destination)
-        if (noProxy || port != 80 && port != 443) {
+        if (noProxy) {
+            openDirect(client, input, output, host, destination, port)
+            return
+        }
+        if (settings.protocol == "SOCKS5" && port != 80 && port != 443) {
+            openSocks5Tunnel(client, destination?.hostAddress ?: host, port)
+            return
+        }
+        if (port != 80 && port != 443) {
             openDirect(client, input, output, host, destination, port)
             return
         }
@@ -481,12 +589,12 @@ class ProxyVpnService : VpnService() {
         input: InputStream,
         output: OutputStream,
         host: String,
-        destination: InetAddress,
+        destination: InetAddress?,
         port: Int
     ) {
-        val upstream = ProxyBridge.socketFor(destination.hostAddress ?: host, port, protectSocket = ::protect)
+        val upstream = ProxyBridge.socketFor(destination?.hostAddress ?: host, port, protectSocket = ::protect)
             ?: return
-        ProxyBridge.copyBidirectional(client, upstream)
+        copyTraffic(client, client, upstream)
     }
 
     private fun handleHttpProxy(
@@ -494,11 +602,11 @@ class ProxyVpnService : VpnService() {
         input: java.io.InputStream,
         output: java.io.OutputStream,
         host: String,
-        destination: InetAddress
+        destination: InetAddress?
     ) {
         val initial = ProxyBridge.readInitialPayload(input) ?: return
         if (!ProxyBridge.isHttpRequestPrefix(initial)) {
-            openProxyTunnel(client, destination.hostAddress ?: host, 80, initial)
+            openProxyTunnel(client, destination?.hostAddress ?: host, 80, initial)
             return
         }
         val headers = ProxyBridge.readHttpHeaders(SequenceInputStream(ByteArrayInputStream(initial), input))
@@ -507,17 +615,25 @@ class ProxyVpnService : VpnService() {
             openDirectWithInitial(client, input, output, headerHost, destination, 80, headers)
             return
         }
-        val upstream = connectProxySocket(80)
+        val socks5 = settings.protocol == "SOCKS5"
+        val upstream = if (socks5) {
+            socks5SocketFor(headerHost, 80)
+        } else {
+            connectProxySocket(80)
+        }
         if (upstream == null) {
-            reportProxyTrafficError("Не удалось подключиться к Squid для HTTP-запроса")
+            if (!socks5) {
+                reportProxyTrafficError("Не удалось подключиться к Squid для HTTP-запроса")
+            }
             return
         }
         try {
             upstream.soTimeout = 60_000
-            val rewritten = rewriteHttp(headers, headerHost)
-            upstream.getOutputStream().write(rewritten)
+            val payload = if (socks5) headers else rewriteHttp(headers, headerHost)
+            upstream.getOutputStream().write(payload)
             upstream.getOutputStream().flush()
-            ProxyBridge.copyBidirectional(upstream, client)
+            uploadedBytes.addAndGet(payload.size.toLong())
+            copyTraffic(client, upstream, client)
         } finally {
             upstream.close()
         }
@@ -528,11 +644,11 @@ class ProxyVpnService : VpnService() {
         input: java.io.InputStream,
         output: java.io.OutputStream,
         host: String,
-        destination: InetAddress
+        destination: InetAddress?
     ) {
         val hello = ProxyBridge.readInitialPayload(input) ?: return
         val sni = ProxyBridge.extractSni(hello)
-        val targetHost = sni ?: (destination.hostAddress ?: host)
+        val targetHost = sni ?: (destination?.hostAddress ?: host)
         if (ProxyBridge.isNoProxy(settings.noProxy, sni, destination)) {
             val targetAddress = if (sni != null) {
                 ProxyBridge.resolveIPv4(sni) ?: destination
@@ -551,35 +667,46 @@ class ProxyVpnService : VpnService() {
         targetPort: Int,
         initial: ByteArray
     ) {
-        val upstream = connectProxySocket(443)
+        val socks5 = settings.protocol == "SOCKS5"
+        val upstream = if (socks5) {
+            socks5SocketFor(targetHost, targetPort)
+        } else {
+            connectProxySocket(targetPort)
+        }
         if (upstream == null) {
-            reportProxyTrafficError("Не удалось подключиться к Squid для CONNECT")
+            if (!socks5) reportProxyTrafficError("Не удалось подключиться к Squid для CONNECT")
             return
         }
         try {
             upstream.soTimeout = 60_000
-            val request = buildString {
-                append("CONNECT $targetHost:$targetPort HTTP/1.1\r\n")
-                append("Host: $targetHost:$targetPort\r\n")
-                ProxyBridge.authorizationHeader(settings.username, settings.password)?.let {
-                    append("$it\r\n")
+            if (!socks5) {
+                val request = buildString {
+                    append("CONNECT $targetHost:$targetPort HTTP/1.1\r\n")
+                    append("Host: $targetHost:$targetPort\r\n")
+                    ProxyBridge.authorizationHeader(settings.username, settings.password)?.let {
+                        append("$it\r\n")
+                    }
+                    append("Proxy-Connection: keep-alive\r\n\r\n")
                 }
-                append("Proxy-Connection: keep-alive\r\n\r\n")
-            }
-            upstream.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
-            upstream.getOutputStream().flush()
-            val status = BufferedReader(upstream.getInputStream().reader(Charsets.ISO_8859_1)).readLine()
-            val code = status?.split(' ')?.getOrNull(1)?.toIntOrNull()
-            if (code !in 200..299) {
-                reportProxyTrafficError(
-                    if (code == null) "Squid вернул некорректный ответ на CONNECT" else
-                        "Squid отклонил CONNECT на порт $targetPort: HTTP $code"
-                )
-                return
+                upstream.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
+                upstream.getOutputStream().flush()
+                val responseHeaders = ProxyBridge.readHttpHeaders(upstream.getInputStream())
+                val status = String(responseHeaders, Charsets.ISO_8859_1)
+                    .lineSequence()
+                    .firstOrNull()
+                val code = status?.split(' ')?.getOrNull(1)?.toIntOrNull()
+                if (code !in 200..299) {
+                    reportProxyTrafficError(
+                        if (code == null) "Squid вернул некорректный ответ на CONNECT" else
+                            "Squid отклонил CONNECT на порт $targetPort: HTTP $code"
+                    )
+                    return
+                }
             }
             upstream.getOutputStream().write(initial)
             upstream.getOutputStream().flush()
-            ProxyBridge.copyBidirectional(upstream, client)
+            uploadedBytes.addAndGet(initial.size.toLong())
+            copyTraffic(client, upstream, client)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         } catch (exception: Exception) {
@@ -599,19 +726,20 @@ class ProxyVpnService : VpnService() {
         input: java.io.InputStream,
         output: java.io.OutputStream,
         host: String,
-        destination: InetAddress,
+        destination: InetAddress?,
         port: Int,
         initial: ByteArray
     ) {
         val upstream = ProxyBridge.socketFor(
-            destination.hostAddress ?: host,
+            destination?.hostAddress ?: host,
             port,
             protectSocket = ::protect
         ) ?: return
         try {
             upstream.getOutputStream().write(initial)
             upstream.getOutputStream().flush()
-            ProxyBridge.copyBidirectional(upstream, client)
+            uploadedBytes.addAndGet(initial.size.toLong())
+            copyTraffic(client, upstream, client)
         } finally {
             upstream.close()
         }
@@ -623,6 +751,54 @@ class ProxyVpnService : VpnService() {
         } else {
             ProxyBridge.socketFor(settings.host, settings.port, protectSocket = ::protect)
         }
+
+    private fun socks5SocketFor(targetHost: String, targetPort: Int): Socket? =
+        try {
+            ProxyBridge.socks5SocketFor(
+                proxyHost = settings.host,
+                proxyPort = settings.port,
+                targetHost = targetHost,
+                targetPort = targetPort,
+                username = settings.username,
+                password = settings.password,
+                protectSocket = ::protect
+            ) ?: run {
+                reportProxyTrafficError(
+                    "Не удалось подключиться к SOCKS5-серверу ${settings.host}:${settings.port}"
+                )
+                null
+            }
+        } catch (exception: IOException) {
+            val detail = exception.localizedMessage
+                ?.takeIf(String::isNotBlank)
+                ?: exception.javaClass.simpleName
+            reportProxyTrafficError("Ошибка SOCKS5 для $targetHost:$targetPort: $detail")
+            null
+        }
+
+    private fun openSocks5Tunnel(
+        client: Socket,
+        targetHost: String,
+        targetPort: Int
+    ) {
+        val upstream = socks5SocketFor(targetHost, targetPort)
+        if (upstream == null) return
+        try {
+            copyTraffic(client, upstream, client)
+        } finally {
+            upstream.close()
+        }
+    }
+
+    private fun copyTraffic(client: Socket, first: Socket, second: Socket) {
+        ProxyBridge.copyBidirectional(first, second) { source, count ->
+            if (source === client) {
+                uploadedBytes.addAndGet(count.toLong())
+            } else {
+                downloadedBytes.addAndGet(count.toLong())
+            }
+        }
+    }
 
     private fun reportProxyTrafficError(reason: String) {
         TunnelState.status.value = TunnelState.status.value.copy(reason = reason)

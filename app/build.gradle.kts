@@ -32,7 +32,7 @@ android {
 
     applicationVariants.all {
         outputs.all {
-            (this as ApkVariantOutput).outputFileName = "Shmel Proxy.apk"
+            (this as ApkVariantOutput).outputFileName = "Shmel Proxy-$appVersionName.apk"
         }
     }
 
@@ -63,6 +63,18 @@ tasks.configureEach {
             readme.writeText(
                 versionLine.replace(contents, "Последняя собранная версия: `$appVersionName`")
             )
+            if (name == "assembleDebug") {
+                val apkName = "Shmel Proxy-$appVersionName.apk"
+                val builtApk = rootProject.file("app/build/outputs/apk/debug/$apkName")
+                check(builtApk.isFile) {
+                    "Expected APK was not created: ${builtApk.absolutePath}"
+                }
+                val archivedApk = rootProject.file("apk-archive/$apkName")
+                archivedApk.parentFile.mkdirs()
+                if (!archivedApk.exists()) {
+                    builtApk.copyTo(archivedApk)
+                }
+            }
         }
     }
 }
@@ -78,5 +90,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    testImplementation(libs.junit)
     implementation(fileTree("libs") { include("*.aar") })
 }

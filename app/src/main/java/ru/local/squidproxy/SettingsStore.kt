@@ -10,7 +10,6 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
-import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -32,15 +31,32 @@ data class ProxySettings(
     val tunneledApps: Set<String> = emptySet()
 )
 
+data class ProxyProfile(
+    val name: String,
+    val settings: ProxySettings
+)
+
+data class SavedSettings(
+    val proxy: ProxySettings,
+    val profiles: List<ProxyProfile>
+)
+
+class SavedSettingsCorruptException(cause: Throwable) : IOException(
+    "Не удалось прочитать или расшифровать сохранённые настройки. Данные не удалены.",
+    cause
+)
+
 private val Context.settingsDataStore by preferencesDataStore("squid_settings")
 private val ENCRYPTED_SETTINGS = stringPreferencesKey("encrypted_settings")
 
 object SettingsStore {
     private const val KEY_ALIAS = "squid_proxy_aes_key"
 
-    suspend fun load(context: Context): ProxySettings {
+    suspend fun load(context: Context): ProxySettings = loadAll(context).proxy
+
+    suspend fun loadAll(context: Context): SavedSettings {
         val encoded = context.settingsDataStore.data.first()[ENCRYPTED_SETTINGS]
-        if (encoded.isNullOrEmpty()) return ProxySettings()
+        if (encoded.isNullOrEmpty()) return SavedSettings(ProxySettings(), emptyList())
         return try {
             val bytes = Base64.decode(encoded, Base64.NO_WRAP)
             if (bytes.size <= 12) throw GeneralSecurityException("Invalid encrypted settings")
@@ -49,8 +65,60 @@ object SettingsStore {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, getKey(), GCMParameterSpec(128, iv))
             val json = JSONObject(String(cipher.doFinal(ciphertext), Charsets.UTF_8))
-            ProxySettings(
-                protocol = if (json.optString("protocol") == "HTTPS") "HTTPS" else "HTTP",
+            SavedSettings(
+                proxy = readSettings(json),
+                profiles = readProfiles(json.optJSONArray("profiles"))
+            )
+        } catch (exception: Exception) {
+            throw SavedSettingsCorruptException(exception)
+        }
+    }
+
+    suspend fun save(
+        context: Context,
+        settings: ProxySettings,
+        profiles: List<ProxyProfile>? = null
+    ) = withContext(Dispatchers.IO) {
+        val savedProfiles = profiles ?: loadAll(context).profiles
+        val json = writeSettings(settings)
+            .put("profiles", writeProfiles(savedProfiles))
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getKey())
+        val iv = cipher.iv ?: throw GeneralSecurityException("Android Keystore did not provide an IV")
+        val ciphertext = cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
+        val encoded = Base64.encodeToString(iv + ciphertext, Base64.NO_WRAP)
+        context.settingsDataStore.edit { preferences ->
+            preferences[ENCRYPTED_SETTINGS] = encoded
+        }
+    }
+
+    suspend fun saveProfile(
+        context: Context,
+        name: String,
+        settings: ProxySettings
+    ): List<ProxyProfile> {
+        val normalizedName = name.trim()
+        require(normalizedName.isNotEmpty()) { "Введите название профиля" }
+        val saved = loadAll(context)
+        val updatedProfiles = saved.profiles
+            .filterNot { it.name.equals(normalizedName, ignoreCase = true) } +
+            ProxyProfile(normalizedName, settings)
+        save(context, saved.proxy, updatedProfiles)
+        return updatedProfiles
+    }
+
+    suspend fun deleteProfile(context: Context, name: String): List<ProxyProfile> {
+        val saved = loadAll(context)
+        val updatedProfiles = saved.profiles.filterNot { it.name == name }
+        save(context, saved.proxy, updatedProfiles)
+        return updatedProfiles
+    }
+
+    private fun readSettings(json: JSONObject): ProxySettings =
+        ProxySettings(
+                protocol = json.optString("protocol")
+                    .takeIf { it == "HTTP" || it == "HTTPS" || it == "SOCKS5" }
+                    ?: "HTTP",
                 host = json.optString("host").trim(),
                 port = json.optInt("port", 3128).coerceIn(1, 65535),
                 username = json.optString("username"),
@@ -72,17 +140,41 @@ object SettingsStore {
                     }
                     ?: emptySet()
             )
-        } catch (_: AEADBadTagException) {
-            clear(context)
-            ProxySettings()
-        } catch (_: GeneralSecurityException) {
-            clear(context)
-            ProxySettings()
-        } catch (_: Exception) {
-            clear(context)
-            ProxySettings()
+
+    private fun readProfiles(array: JSONArray?): List<ProxyProfile> =
+        buildList {
+            if (array == null) return@buildList
+            for (index in 0 until array.length()) {
+                val profile = array.optJSONObject(index) ?: continue
+                val name = profile.optString("name").trim()
+                val settings = profile.optJSONObject("settings") ?: continue
+                if (name.isNotEmpty()) {
+                    add(ProxyProfile(name, readSettings(settings)))
+                }
+            }
         }
-    }
+
+    private fun writeProfiles(profiles: List<ProxyProfile>): JSONArray =
+        JSONArray().apply {
+            profiles.forEach { profile ->
+                put(
+                    JSONObject()
+                        .put("name", profile.name)
+                        .put("settings", writeSettings(profile.settings))
+                )
+            }
+        }
+
+    private fun writeSettings(settings: ProxySettings): JSONObject =
+        JSONObject()
+            .put("protocol", settings.protocol)
+            .put("host", settings.host)
+            .put("port", settings.port)
+            .put("username", settings.username)
+            .put("password", settings.password)
+            .put("noProxy", settings.noProxy)
+            .put("perAppRoutingEnabled", settings.perAppRoutingEnabled)
+            .put("tunneledApps", JSONArray(settings.tunneledApps.sorted()))
 
     object ProxyConfigFile {
         private const val FORMAT_VERSION = 1
@@ -131,7 +223,7 @@ object SettingsStore {
                 "Неподдерживаемый формат файла конфигурации"
             }
             val protocol = json.getString("protocol")
-            require(protocol == "HTTP" || protocol == "HTTPS") {
+            require(protocol == "HTTP" || protocol == "HTTPS" || protocol == "SOCKS5") {
                 "Неизвестный протокол прокси"
             }
             val port = json.getInt("port")
@@ -158,29 +250,11 @@ object SettingsStore {
         }
     }
 
-    suspend fun save(context: Context, settings: ProxySettings) = withContext(Dispatchers.IO) {
-        val json = JSONObject()
-            .put("protocol", settings.protocol)
-            .put("host", settings.host)
-            .put("port", settings.port)
-            .put("username", settings.username)
-            .put("password", settings.password)
-            .put("noProxy", settings.noProxy)
-            .put("perAppRoutingEnabled", settings.perAppRoutingEnabled)
-            .put("tunneledApps", JSONArray(settings.tunneledApps.sorted()))
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, getKey())
-        val iv = cipher.iv ?: throw GeneralSecurityException("Android Keystore did not provide an IV")
-        val ciphertext = cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
-        val encoded = Base64.encodeToString(iv + ciphertext, Base64.NO_WRAP)
-        context.settingsDataStore.edit { preferences ->
-            preferences[ENCRYPTED_SETTINGS] = encoded
-        }
-    }
-
-    suspend fun clear(context: Context) {
-        context.settingsDataStore.edit { preferences ->
-            preferences.remove(ENCRYPTED_SETTINGS)
+    suspend fun reset(context: Context) = withContext(Dispatchers.IO) {
+        context.settingsDataStore.edit { it.remove(ENCRYPTED_SETTINGS) }
+        KeyStore.getInstance("AndroidKeyStore").apply {
+            load(null)
+            if (containsAlias(KEY_ALIAS)) deleteEntry(KEY_ALIAS)
         }
     }
 

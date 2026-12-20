@@ -1,12 +1,15 @@
 package ru.local.squidproxy
 
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.io.IOException
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.net.IDN
 import javax.net.ssl.SSLParameters
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -65,6 +68,173 @@ object ProxyBridge {
         }
     }
 
+    fun socks5SocketFor(
+        proxyHost: String,
+        proxyPort: Int,
+        targetHost: String,
+        targetPort: Int,
+        username: String,
+        password: String,
+        timeoutMs: Int = 5_000,
+        protectSocket: (Socket) -> Boolean
+    ): Socket? {
+        val socket = socketFor(proxyHost, proxyPort, timeoutMs, protectSocket) ?: return null
+        return try {
+            establishSocks5Tunnel(
+                socket,
+                targetHost,
+                targetPort,
+                username,
+                password,
+                timeoutMs
+            )
+            socket
+        } catch (exception: IOException) {
+            try {
+                socket.close()
+            } catch (_: Exception) {
+            }
+            throw exception
+        }
+    }
+
+    fun establishSocks5Tunnel(
+        socket: Socket,
+        targetHost: String,
+        targetPort: Int,
+        username: String,
+        password: String,
+        timeoutMs: Int = 5_000
+    ) {
+        if (targetPort !in 1..65535) throw IOException("Некорректный порт назначения")
+        if (username.isBlank() != password.isBlank()) {
+            throw IOException("Для SOCKS5 укажите и имя пользователя, и пароль")
+        }
+        val usernameBytes = username.toByteArray(Charsets.UTF_8)
+        val passwordBytes = password.toByteArray(Charsets.UTF_8)
+        if (usernameBytes.size > 255 || passwordBytes.size > 255) {
+            throw IOException("Учётные данные SOCKS5 не должны превышать 255 байт")
+        }
+
+        socket.soTimeout = timeoutMs
+        val input = socket.getInputStream()
+        val output = socket.getOutputStream()
+        val usesAuthentication = username.isNotBlank()
+        output.write(if (usesAuthentication) byteArrayOf(5, 1, 2) else byteArrayOf(5, 1, 0))
+        output.flush()
+
+        val method = ByteArray(2)
+        readExactly(input, method)
+        if (method[0].toInt() != 5) throw IOException("Некорректный ответ SOCKS5")
+        when (method[1].toInt() and 0xff) {
+            0 -> if (usesAuthentication) {
+                throw IOException("SOCKS5-сервер не запросил заданную авторизацию")
+            }
+            2 -> {
+                if (!usesAuthentication) throw IOException("SOCKS5-сервер требует авторизацию")
+                val authPacket = ByteArrayOutputStream().apply {
+                    write(1)
+                    write(usernameBytes.size)
+                    write(usernameBytes)
+                    write(passwordBytes.size)
+                    write(passwordBytes)
+                }.toByteArray()
+                output.write(authPacket)
+                output.flush()
+                val authResponse = ByteArray(2)
+                readExactly(input, authResponse)
+                if (authResponse[0].toInt() != 1 || authResponse[1].toInt() != 0) {
+                    throw IOException("SOCKS5-сервер отклонил учётные данные")
+                }
+            }
+            0xff -> throw IOException("SOCKS5-сервер не поддерживает предложенный способ авторизации")
+            else -> throw IOException("SOCKS5-сервер выбрал неподдерживаемый способ авторизации")
+        }
+
+        val address = encodeSocks5Address(targetHost)
+        val request = ByteArrayOutputStream().apply {
+            write(byteArrayOf(5, 1, 0))
+            write(address)
+            write((targetPort ushr 8) and 0xff)
+            write(targetPort and 0xff)
+        }.toByteArray()
+        output.write(request)
+        output.flush()
+
+        val response = ByteArray(4)
+        readExactly(input, response)
+        if (response[0].toInt() != 5 || response[2].toInt() != 0) {
+            throw IOException("Некорректный ответ SOCKS5 на CONNECT")
+        }
+        val replyCode = response[1].toInt() and 0xff
+        if (replyCode != 0) {
+            throw IOException("SOCKS5 CONNECT отклонён: ${socks5ReplyMessage(replyCode)}")
+        }
+        when (response[3].toInt() and 0xff) {
+            1 -> skipExactly(input, 4)
+            3 -> {
+                val addressLength = input.read()
+                if (addressLength < 0) throw EOFException("Неполный ответ SOCKS5")
+                skipExactly(input, addressLength)
+            }
+            4 -> skipExactly(input, 16)
+            else -> throw IOException("Некорректный адрес в ответе SOCKS5")
+        }
+        skipExactly(input, 2)
+    }
+
+    private fun encodeSocks5Address(host: String): ByteArray {
+        val normalizedHost = host.trim().removePrefix("[").removeSuffix("]")
+        parseLiteralIPv4(normalizedHost)?.let { address ->
+            return byteArrayOf(1) + address.address
+        }
+        if (normalizedHost.contains(':')) {
+            val address = try {
+                InetAddress.getByName(normalizedHost) as? Inet6Address
+            } catch (_: Exception) {
+                null
+            } ?: throw IOException("Некорректный IPv6-адрес SOCKS5")
+            return byteArrayOf(4) + address.address
+        }
+        val domain = try {
+            IDN.toASCII(normalizedHost, IDN.USE_STD3_ASCII_RULES)
+                .toByteArray(Charsets.US_ASCII)
+        } catch (_: IllegalArgumentException) {
+            throw IOException("Некорректное доменное имя назначения SOCKS5")
+        }
+        if (domain.isEmpty() || domain.size > 255) {
+            throw IOException("Длина доменного имени SOCKS5 должна быть от 1 до 255 байт")
+        }
+        return byteArrayOf(3, domain.size.toByte()) + domain
+    }
+
+    private fun socks5ReplyMessage(code: Int): String = when (code) {
+        1 -> "ошибка сервера"
+        2 -> "соединение запрещено"
+        3 -> "сеть недоступна"
+        4 -> "узел недоступен"
+        5 -> "соединение отклонено"
+        6 -> "время жизни запроса истекло"
+        7 -> "команда не поддерживается"
+        8 -> "тип адреса не поддерживается"
+        else -> "код ответа $code"
+    }
+
+    private fun readExactly(input: java.io.InputStream, bytes: ByteArray) {
+        var offset = 0
+        while (offset < bytes.size) {
+            val count = input.read(bytes, offset, bytes.size - offset)
+            if (count < 0) throw EOFException("Неполный ответ SOCKS5")
+            if (count == 0) continue
+            offset += count
+        }
+    }
+
+    private fun skipExactly(input: java.io.InputStream, count: Int) {
+        val bytes = ByteArray(count)
+        readExactly(input, bytes)
+    }
+
     fun healthCheck(
         settings: ProxySettings,
         protectSocket: (Socket) -> Boolean
@@ -100,6 +270,16 @@ object ProxyBridge {
 
             val connectedSocket = socket ?: throw IOException("Не удалось открыть соединение с прокси")
             connectedSocket.soTimeout = 5_000
+            if (settings.protocol == "SOCKS5") {
+                establishSocks5Tunnel(
+                    connectedSocket,
+                    HEALTHCHECK_TARGET.substringBefore(':'),
+                    HEALTHCHECK_TARGET.substringAfter(':').toInt(),
+                    settings.username,
+                    settings.password
+                )
+                return ProxyHealthCheckResult("Подключено")
+            }
             val request = buildString {
                 append("CONNECT $HEALTHCHECK_TARGET HTTP/1.1\r\n")
                 append("Host: $HEALTHCHECK_TARGET\r\n")
@@ -113,7 +293,13 @@ object ProxyBridge {
                 write(request.toByteArray(Charsets.US_ASCII))
                 flush()
             }
-            val statusLine = connectedSocket.getInputStream().bufferedReader(Charsets.US_ASCII).readLine()
+            val responseHeaders = readHttpHeaders(
+                connectedSocket.getInputStream(),
+                maxBytes = 16 * 1024
+            )
+            val statusLine = String(responseHeaders, Charsets.ISO_8859_1)
+                .lineSequence()
+                .firstOrNull()
             val code = statusLine
                 ?.takeIf { it.startsWith("HTTP/") }
                 ?.split(Regex("\\s+"))
@@ -124,11 +310,15 @@ object ProxyBridge {
                     "Ошибка авторизации (407)",
                     "Прокси отклонил учетные данные"
                 )
+                in 200..299 -> ProxyHealthCheckResult("Подключено")
                 null -> ProxyHealthCheckResult(
                     "Нет связи с прокси",
                     "Прокси не вернул корректный HTTP-ответ на CONNECT"
                 )
-                in 100..599 -> ProxyHealthCheckResult("Подключено")
+                in 100..599 -> ProxyHealthCheckResult(
+                    "Ошибка прокси ($code)",
+                    "Прокси ответил HTTP $code на запрос CONNECT"
+                )
                 else -> ProxyHealthCheckResult(
                     "Ошибка прокси ($code)",
                     "Прокси ответил HTTP $code на запрос CONNECT"
@@ -177,9 +367,10 @@ object ProxyBridge {
             "Proxy-Authorization: Basic ${basicAuthorization(username, password)}"
         }
 
-    fun isNoProxy(noProxy: String, host: String?, destination: InetAddress): Boolean {
-        val address = destination as? Inet4Address ?: return true
-        val addressString = address.hostAddress
+    fun isNoProxy(noProxy: String, host: String?, destination: InetAddress?): Boolean {
+        val address = destination as? Inet4Address
+        if (destination != null && address == null) return true
+        val addressString = address?.hostAddress
         val domain = host?.trim()?.lowercase()?.removePrefix(".")?.removeSuffix(".")
         for (raw in noProxy.split(',', ' ', '\n', '\r', '\t')) {
             val token = raw.trim().lowercase().removeSuffix(".")
@@ -191,11 +382,11 @@ object ProxyBridge {
                 val prefix = parts[1].toIntOrNull()
                 if (prefix == null || prefix !in 0..32) continue
                 val network = parseLiteralIPv4(parts[0]) ?: continue
-                if (ipv4InCidr(address, network, prefix)) return true
+                if (address != null && ipv4InCidr(address, network, prefix)) return true
             } else {
                 val literal = parseLiteralIPv4(token)
                 if (literal != null) {
-                    if (addressString == literal.hostAddress) return true
+                    if (addressString != null && addressString == literal.hostAddress) return true
                 } else if (domain != null) {
                     if (token.startsWith(".")) {
                         val suffix = token
@@ -241,19 +432,31 @@ object ProxyBridge {
         return value
     }
 
-    fun readHttpHeaders(input: java.io.InputStream): ByteArray {
+    fun readHttpHeaders(
+        input: java.io.InputStream,
+        maxBytes: Int = 64 * 1024
+    ): ByteArray {
+        require(maxBytes > 0) { "Maximum header size must be positive" }
         val bytes = ByteArrayOutputStream()
-        val matchCrLf = byteArrayOf('\r'.code.toByte(), '\n'.code.toByte(), '\r'.code.toByte(), '\n'.code.toByte())
-        val matchLf = byteArrayOf('\n'.code.toByte(), '\n'.code.toByte())
+        var previous1 = -1
+        var previous2 = -1
+        var previous3 = -1
         while (true) {
             val next = input.read()
-            if (next == -1) break
+            if (next == -1) throw EOFException("HTTP headers ended before the header terminator")
             bytes.write(next)
-            val value = bytes.toByteArray()
-            if (value.size >= 4 && value.copyOfRange(value.size - 4, value.size).contentEquals(matchCrLf)) break
-            if (value.size >= 2 && value.copyOfRange(value.size - 2, value.size).contentEquals(matchLf)) break
+            if (bytes.size() > maxBytes) throw IOException("HTTP headers are too large")
+            if (
+                previous3 == '\r'.code && previous2 == '\n'.code &&
+                previous1 == '\r'.code && next == '\n'.code ||
+                previous1 == '\n'.code && next == '\n'.code
+            ) {
+                return bytes.toByteArray()
+            }
+            previous3 = previous2
+            previous2 = previous1
+            previous1 = next
         }
-        return bytes.toByteArray()
     }
 
     fun extractHost(headers: ByteArray): String? {
@@ -362,18 +565,22 @@ object ProxyBridge {
         }
     }
 
-    fun copyBidirectional(first: Socket, second: Socket) {
+    fun copyBidirectional(
+        first: Socket,
+        second: Socket,
+        onBytes: (Socket, Int) -> Unit = { _, _ -> }
+    ) {
         first.soTimeout = 60_000
         second.soTimeout = 60_000
         val firstToSecond = Thread {
             try {
-                copyDirection(first, second)
+                copyDirection(first, second, onBytes)
             } catch (_: Exception) {
             }
         }
         val secondToFirst = Thread {
             try {
-                copyDirection(second, first)
+                copyDirection(second, first, onBytes)
             } catch (_: Exception) {
             }
         }
@@ -394,7 +601,7 @@ object ProxyBridge {
         }
     }
 
-    private fun copyDirection(from: Socket, to: Socket) {
+    private fun copyDirection(from: Socket, to: Socket, onBytes: (Socket, Int) -> Unit) {
         val input = from.getInputStream()
         val output = to.getOutputStream()
         val buffer = ByteArray(16 * 1024)
@@ -404,6 +611,7 @@ object ProxyBridge {
             if (count > 0) {
                 output.write(buffer, 0, count)
                 output.flush()
+                onBytes(from, count)
             }
         }
         try {

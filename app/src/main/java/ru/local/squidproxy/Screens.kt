@@ -3,6 +3,7 @@ package ru.local.squidproxy
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
+import android.text.format.Formatter
 import android.util.AtomicFile
 import android.util.Log
 import androidx.activity.compose.BackHandler
@@ -40,8 +41,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 private const val INSTALLED_APPS_CACHE_FILE = "installed_apps_cache.json"
+private val noProxyTimestampFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+
+private fun formatNoProxyTimestamp(timestamp: Long): String =
+    noProxyTimestampFormatter
+        .withZone(ZoneId.systemDefault())
+        .format(Instant.ofEpochMilli(timestamp))
 
 private fun proxyConfigFileName(host: String, username: String): String {
     val serverName = host.trim().replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim()
@@ -195,9 +205,57 @@ suspend fun stopVpnServiceAndWait(context: Context) = coroutineScope {
 fun MainScreen(onOpenSettings: () -> Unit, activity: MainActivity) {
     val state by TunnelState.status.collectAsStateWithLifecycle()
     val isRunning by TunnelState.isRunning.collectAsStateWithLifecycle()
+    val traffic by TunnelState.traffic.collectAsStateWithLifecycle()
     val context = activity
     val scope = rememberCoroutineScope()
     var exitError by remember { mutableStateOf("") }
+    var startError by remember { mutableStateOf("") }
+    var ipRefreshToken by remember { mutableIntStateOf(0) }
+    var isRefreshingIps by remember { mutableStateOf(false) }
+    var localIp by remember { mutableStateOf("Загрузка…") }
+    var publicIpDirect by remember { mutableStateOf("Загрузка…") }
+    var publicIpViaVpn by remember { mutableStateOf("Загрузка…") }
+
+    LaunchedEffect(ipRefreshToken, isRunning, state.status) {
+        isRefreshingIps = true
+        try {
+            localIp = try {
+                withContext(Dispatchers.IO) {
+                    IpAddressLookup.localIp(context) ?: "Недоступен"
+                }
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                Log.e("MainScreen", "Failed to get local IP", exception)
+                "Недоступен"
+            }
+            publicIpDirect = try {
+                withContext(Dispatchers.IO) { IpAddressLookup.publicIpDirect() }
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                Log.e("MainScreen", "Failed to get public IP without VPN", exception)
+                "Недоступен"
+            }
+            publicIpViaVpn = when {
+                !isRunning -> "VPN выключен"
+                state.status != "Подключено" -> "VPN не подключён"
+                else -> try {
+                    withContext(Dispatchers.IO) {
+                        IpAddressLookup.publicIpViaProxy(SettingsStore.load(context))
+                    }
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    Log.e("MainScreen", "Failed to get public IP through VPN", exception)
+                    "Недоступен"
+                }
+            }
+        } finally {
+            isRefreshingIps = false
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -213,6 +271,31 @@ fun MainScreen(onOpenSettings: () -> Unit, activity: MainActivity) {
             Spacer(Modifier.weight(1f))
             TextButton(onClick = onOpenSettings) { Text("Настройки") }
         }
+        Spacer(Modifier.height(12.dp))
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("IP-адреса", style = MaterialTheme.typography.titleSmall)
+                IpAddressRow("Локальный IP", localIp)
+                IpAddressRow("Публичный IP без VPN", publicIpDirect)
+                IpAddressRow("Публичный IP с VPN", publicIpViaVpn)
+                Text(
+                    "Публичный IP проверяется через api.ipify.org.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(
+                    onClick = { ipRefreshToken++ },
+                    enabled = !isRefreshingIps
+                ) {
+                    Text(if (isRefreshingIps) "Обновляем IP…" else "Обновить IP")
+                }
+            }
+        }
         Spacer(Modifier.weight(1f))
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -223,16 +306,25 @@ fun MainScreen(onOpenSettings: () -> Unit, activity: MainActivity) {
                 onClick = {
                     if (isOff) {
                         scope.launch {
-                            val settings = SettingsStore.load(activity)
-                            if (settings.host.isBlank()) {
-                                onOpenSettings()
-                                return@launch
-                            }
-                            val prepareIntent = VpnService.prepare(activity)
-                            if (prepareIntent != null) {
-                                activity.requestVpnPermission(prepareIntent)
-                            } else {
-                                startVpnService(activity)
+                            startError = ""
+                            try {
+                                val settings = SettingsStore.load(activity)
+                                if (settings.host.isBlank()) {
+                                    onOpenSettings()
+                                    return@launch
+                                }
+                                val prepareIntent = VpnService.prepare(activity)
+                                if (prepareIntent != null) {
+                                    activity.requestVpnPermission(prepareIntent)
+                                } else {
+                                    startVpnService(activity)
+                                }
+                            } catch (exception: CancellationException) {
+                                throw exception
+                            } catch (exception: Exception) {
+                                Log.e("MainScreen", "Failed to start VPN", exception)
+                                startError = "Не удалось запустить VPN: " +
+                                    (exception.localizedMessage ?: exception.javaClass.simpleName)
                             }
                         }
                     } else {
@@ -242,6 +334,10 @@ fun MainScreen(onOpenSettings: () -> Unit, activity: MainActivity) {
                 modifier = Modifier.widthIn(min = 220.dp)
             ) {
                 Text(if (isOff) "Подключить" else "Отключить")
+            }
+            if (startError.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(startError, color = MaterialTheme.colorScheme.error)
             }
             Spacer(Modifier.height(12.dp))
             OutlinedButton(
@@ -275,6 +371,15 @@ fun MainScreen(onOpenSettings: () -> Unit, activity: MainActivity) {
                     color = MaterialTheme.colorScheme.error
                 )
             }
+            if (isRunning) {
+                Spacer(Modifier.height(16.dp))
+                Text("Трафик за текущую сессию")
+                Text(
+                    "Отправлено: ${Formatter.formatShortFileSize(context, traffic.uploadedBytes)} · " +
+                        "Получено: ${Formatter.formatShortFileSize(context, traffic.downloadedBytes)}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
         Spacer(Modifier.weight(1f))
         Text(
@@ -283,6 +388,23 @@ fun MainScreen(onOpenSettings: () -> Unit, activity: MainActivity) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelSmall,
             textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun IpAddressRow(label: String, address: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            address,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.End
         )
     }
 }
@@ -310,6 +432,9 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
     val installedApps by InstalledAppsCache.state.collectAsStateWithLifecycle()
     BackHandler(onBack = onBack)
     var loaded by remember { mutableStateOf(false) }
+    var settingsLoadFailed by remember { mutableStateOf(false) }
+    var showSettingsResetConfirmation by remember { mutableStateOf(false) }
+    var resettingSettings by remember { mutableStateOf(false) }
     var protocol by remember { mutableStateOf("HTTP") }
     var host by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("3128") }
@@ -318,9 +443,14 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
     var noProxy by remember {
         mutableStateOf("localhost, 127.0.0.1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16")
     }
-    var loadServerNoProxy by remember { mutableStateOf(false) }
-    var loadingServerNoProxy by remember { mutableStateOf(false) }
+    var syncingNoProxy by remember { mutableStateOf(false) }
     var noProxyMessage by remember { mutableStateOf("") }
+    var profiles by remember { mutableStateOf(emptyList<ProxyProfile>()) }
+    var profileName by remember { mutableStateOf("") }
+    var profileMessage by remember { mutableStateOf("") }
+    var profilesBusy by remember { mutableStateOf(false) }
+    var diagnosticLoading by remember { mutableStateOf(false) }
+    var diagnosticResult by remember { mutableStateOf<ProxyHealthCheckResult?>(null) }
     var perAppRoutingEnabled by remember { mutableStateOf(false) }
     var tunneledApps by remember { mutableStateOf(emptySet<String>()) }
     var passwordVisible by remember { mutableStateOf(false) }
@@ -365,6 +495,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                     noProxy = imported.noProxy
                     perAppRoutingEnabled = imported.perAppRoutingEnabled
                     tunneledApps = imported.tunneledApps
+                    diagnosticResult = null
                     error = ""
                     fileMessage = "Конфигурация загружена. При необходимости введите учётные данные Squid и нажмите «Сохранить»."
                 } catch (exception: CancellationException) {
@@ -380,7 +511,78 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
     }
 
     LaunchedEffect(Unit) {
-        val settings = SettingsStore.load(context)
+        try {
+            val saved = SettingsStore.loadAll(context)
+            val settings = saved.proxy
+            protocol = settings.protocol
+            host = settings.host
+            port = settings.port.toString()
+            username = settings.username
+            password = settings.password
+            noProxy = settings.noProxy
+            perAppRoutingEnabled = settings.perAppRoutingEnabled
+            tunneledApps = settings.tunneledApps
+            profiles = saved.profiles
+            val cache = NoProxyList.cached(context)
+            noProxyMessage = cache?.let {
+                "Кэш списка с сервера сохранён ${formatNoProxyTimestamp(it.updatedAt)}"
+            } ?: "Кэш серверного списка пока не создан"
+            loaded = true
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Log.e("SettingsScreen", "Failed to load proxy settings", exception)
+            error = "Не удалось загрузить настройки: " +
+                (exception.localizedMessage ?: exception.javaClass.simpleName)
+            settingsLoadFailed = exception is SavedSettingsCorruptException
+        }
+    }
+
+    fun resetSavedSettings() {
+        resettingSettings = true
+        scope.launch {
+            try {
+                SettingsStore.reset(context)
+                val defaults = ProxySettings()
+                protocol = defaults.protocol
+                host = defaults.host
+                port = defaults.port.toString()
+                username = defaults.username
+                password = defaults.password
+                noProxy = defaults.noProxy
+                perAppRoutingEnabled = defaults.perAppRoutingEnabled
+                tunneledApps = defaults.tunneledApps
+                profiles = emptyList()
+                settingsLoadFailed = false
+                loaded = true
+                error = ""
+                fileMessage = ""
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                Log.e("SettingsScreen", "Failed to reset saved proxy settings", exception)
+                error = "Не удалось сбросить настройки: " +
+                    (exception.localizedMessage ?: exception.javaClass.simpleName)
+            } finally {
+                resettingSettings = false
+                showSettingsResetConfirmation = false
+            }
+        }
+    }
+
+    fun currentProxySettings(portNumber: Int? = port.toIntOrNull(), passwordValue: String = password) =
+        ProxySettings(
+            protocol = protocol,
+            host = host.trim(),
+            port = portNumber ?: 3128,
+            username = username,
+            password = passwordValue,
+            noProxy = noProxy,
+            perAppRoutingEnabled = perAppRoutingEnabled,
+            tunneledApps = tunneledApps
+        )
+
+    fun applyProfile(settings: ProxySettings) {
         protocol = settings.protocol
         host = settings.host
         port = settings.port.toString()
@@ -389,25 +591,131 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
         noProxy = settings.noProxy
         perAppRoutingEnabled = settings.perAppRoutingEnabled
         tunneledApps = settings.tunneledApps
-        loaded = true
+        diagnosticResult = null
+        profileMessage = "Профиль применён."
+        error = ""
+    }
+
+    fun saveCurrentProfile() {
+        val portNumber = port.toIntOrNull()
+        when {
+            profileName.isBlank() -> error = "Введите название профиля"
+            host.isBlank() -> error = "Введите сервер перед сохранением профиля"
+            portNumber == null || portNumber !in 1..65535 ->
+                error = "Порт должен быть от 1 до 65535"
+            username.isBlank() != password.isBlank() ->
+                error = "Заполните оба поля или оставьте логин и пароль пустыми"
+            perAppRoutingEnabled && tunneledApps.isEmpty() ->
+                error = "Выберите хотя бы одно приложение или выключите режим"
+            else -> {
+                profilesBusy = true
+                scope.launch {
+                    try {
+                        profiles = SettingsStore.saveProfile(
+                            context,
+                            profileName,
+                            currentProxySettings(portNumber)
+                        )
+                        profileMessage = "Профиль сохранён в зашифрованном хранилище."
+                        error = ""
+                    } catch (exception: CancellationException) {
+                        throw exception
+                    } catch (exception: Exception) {
+                        Log.e("SettingsScreen", "Failed to save proxy profile", exception)
+                        error = "Не удалось сохранить профиль: " +
+                            (exception.localizedMessage ?: exception.javaClass.simpleName)
+                    } finally {
+                        profilesBusy = false
+                    }
+                }
+            }
+        }
+    }
+
+    fun deleteProxyProfile(name: String) {
+        profilesBusy = true
+        scope.launch {
+            try {
+                profiles = SettingsStore.deleteProfile(context, name)
+                profileMessage = "Профиль удалён."
+                error = ""
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                Log.e("SettingsScreen", "Failed to delete proxy profile", exception)
+                error = "Не удалось удалить профиль: " +
+                    (exception.localizedMessage ?: exception.javaClass.simpleName)
+            } finally {
+                profilesBusy = false
+            }
+        }
+    }
+
+    fun syncNoProxyList() {
+        scope.launch {
+            syncingNoProxy = true
+            noProxyMessage = ""
+            try {
+                val result = NoProxyList.sync(context)
+                noProxy = NoProxyList.merge(noProxy, result.entries)
+                val timestamp = formatNoProxyTimestamp(result.updatedAt)
+                noProxyMessage = when {
+                    result.usedCache ->
+                        "Сервер недоступен (${result.serverError}); применён кэш от $timestamp."
+                    !result.cacheSaved ->
+                        "Список обновлён $timestamp, но сохранить локальный кэш не удалось."
+                    else -> "Список обновлён $timestamp и сохранён в кэш."
+                }
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                Log.e("SettingsScreen", "Failed to sync server no-proxy list", exception)
+                noProxyMessage = "Не удалось загрузить список исключений: " +
+                    (exception.localizedMessage ?: exception.javaClass.simpleName)
+            } finally {
+                syncingNoProxy = false
+            }
+        }
+    }
+
+    fun runProxyDiagnostic() {
+        val portNumber = port.toIntOrNull()
+        when {
+            host.isBlank() -> diagnosticResult =
+                ProxyHealthCheckResult("Проверка не выполнена", "Введите адрес прокси")
+            portNumber == null || portNumber !in 1..65535 -> diagnosticResult =
+                ProxyHealthCheckResult("Проверка не выполнена", "Порт должен быть от 1 до 65535")
+            username.isBlank() != password.isBlank() -> diagnosticResult =
+                ProxyHealthCheckResult("Проверка не выполнена", "Заполните оба поля авторизации")
+            else -> {
+                val settingsToCheck = currentProxySettings(portNumber)
+                scope.launch {
+                    diagnosticLoading = true
+                    diagnosticResult = null
+                    try {
+                        diagnosticResult = withContext(Dispatchers.IO) {
+                            ProxyBridge.healthCheck(settingsToCheck) { true }
+                        }
+                    } catch (exception: CancellationException) {
+                        throw exception
+                    } catch (exception: Exception) {
+                        Log.e("SettingsScreen", "Proxy diagnostics failed", exception)
+                        diagnosticResult = ProxyHealthCheckResult(
+                            "Проверка не выполнена",
+                            exception.localizedMessage ?: exception.javaClass.simpleName
+                        )
+                    } finally {
+                        diagnosticLoading = false
+                    }
+                }
+            }
+        }
     }
 
     fun saveSettings(portNumber: Int) {
         scope.launch {
             try {
-                SettingsStore.save(
-                    context,
-                    ProxySettings(
-                        protocol = protocol,
-                        host = host.trim(),
-                        port = portNumber,
-                        username = username,
-                        password = password,
-                        noProxy = noProxy,
-                        perAppRoutingEnabled = perAppRoutingEnabled,
-                        tunneledApps = tunneledApps
-                    )
-                )
+                SettingsStore.save(context, currentProxySettings(portNumber), profiles)
                 val vpnRunning = TunnelState.isRunning.value
                 if (vpnRunning) startVpnService(context)
                 onSaved()
@@ -439,25 +747,94 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                 Text("Назад")
             }
         }
+        if (settingsLoadFailed) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Сохранённые данные не удалены. Если продолжить без восстановления невозможно, " +
+                    "можно сбросить настройки и профили.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+            OutlinedButton(
+                onClick = { showSettingsResetConfirmation = true },
+                enabled = !resettingSettings,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (resettingSettings) "Сбрасываем…" else "Сбросить настройки и профили")
+            }
+        }
+        if (showSettingsResetConfirmation) {
+            AlertDialog(
+                onDismissRequest = { showSettingsResetConfirmation = false },
+                title = { Text("Сбросить сохранённые данные?") },
+                text = {
+                    Text("Будут удалены настройки прокси, пароли и все профили. Это действие нельзя отменить.")
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = ::resetSavedSettings,
+                        enabled = !resettingSettings
+                    ) {
+                        Text("Сбросить")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showSettingsResetConfirmation = false },
+                        enabled = !resettingSettings
+                    ) {
+                        Text("Отмена")
+                    }
+                }
+            )
+        }
         Spacer(Modifier.height(16.dp))
         Text("Протокол")
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = protocol == "HTTP",
-                onClick = { protocol = "HTTP" },
+                onClick = {
+                    if (protocol == "SOCKS5" && port == "1080") port = "3128"
+                    protocol = "HTTP"
+                    diagnosticResult = null
+                },
                 label = { Text("HTTP") }
             )
             FilterChip(
                 selected = protocol == "HTTPS",
-                onClick = { protocol = "HTTPS" },
+                onClick = {
+                    if (protocol == "SOCKS5" && port == "1080") port = "3128"
+                    protocol = "HTTPS"
+                    diagnosticResult = null
+                },
                 label = { Text("HTTPS") }
+            )
+            FilterChip(
+                selected = protocol == "SOCKS5",
+                onClick = {
+                    if (port == "3128") port = "1080"
+                    protocol = "SOCKS5"
+                    diagnosticResult = null
+                },
+                label = { Text("SOCKS5") }
+            )
+        }
+        if (protocol == "SOCKS5") {
+            Text(
+                "Поддерживается TCP CONNECT, включая HTTPS-трафик. UDP ASSOCIATE и TLS-обёртка " +
+                    "до SOCKS5-сервера не поддерживаются; учётные данные передаются без шифрования.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
             )
         }
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = host,
-            onValueChange = { host = it },
+            onValueChange = {
+                host = it
+                diagnosticResult = null
+            },
             label = { Text("Сервер") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
@@ -465,7 +842,10 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = port,
-            onValueChange = { port = it.filter(Char::isDigit).take(5) },
+            onValueChange = {
+                port = it.filter(Char::isDigit).take(5)
+                diagnosticResult = null
+            },
             label = { Text("Порт") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth(),
@@ -474,7 +854,10 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = username,
-            onValueChange = { username = it },
+            onValueChange = {
+                username = it
+                diagnosticResult = null
+            },
             label = { Text("Имя пользователя") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
@@ -482,7 +865,10 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = password,
-            onValueChange = { password = it },
+            onValueChange = {
+                password = it
+                diagnosticResult = null
+            },
             label = { Text("Пароль") },
             visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
             trailingIcon = {
@@ -494,6 +880,79 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
             singleLine = true
         )
         Spacer(Modifier.height(8.dp))
+        Text("Профили прокси")
+        Text(
+            "Пароли профилей хранятся в зашифрованном хранилище приложения.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        OutlinedTextField(
+            value = profileName,
+            onValueChange = { profileName = it },
+            label = { Text("Название профиля") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            enabled = loaded && !profilesBusy
+        )
+        OutlinedButton(
+            onClick = ::saveCurrentProfile,
+            modifier = Modifier.fillMaxWidth(),
+            enabled = loaded && !profilesBusy
+        ) {
+            Text(if (profilesBusy) "Сохраняем профиль…" else "Сохранить текущие настройки как профиль")
+        }
+        if (profiles.isEmpty()) {
+            Text("Сохранённых профилей пока нет.", style = MaterialTheme.typography.bodySmall)
+        } else {
+            profiles.forEach { profile ->
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Text(profile.name, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "${profile.settings.protocol} · ${profile.settings.host}:${profile.settings.port}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = { applyProfile(profile.settings) },
+                            enabled = loaded && !profilesBusy
+                        ) {
+                            Text("Применить")
+                        }
+                        TextButton(
+                            onClick = { deleteProxyProfile(profile.name) },
+                            enabled = loaded && !profilesBusy
+                        ) {
+                            Text("Удалить")
+                        }
+                    }
+                }
+            }
+        }
+        if (profileMessage.isNotBlank()) {
+            Text(profileMessage, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(
+            onClick = ::runProxyDiagnostic,
+            enabled = loaded && !diagnosticLoading,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (diagnosticLoading) "Проверяем подключение…" else "Проверить подключение к прокси")
+        }
+        diagnosticResult?.let { result ->
+            Text(
+                text = if (result.reason.isBlank()) result.status else "${result.status}: ${result.reason}",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (result.status == "Подключено") {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.error
+                }
+            )
+        }
+        Spacer(Modifier.height(12.dp))
         OutlinedTextField(
             value = noProxy,
             onValueChange = { noProxy = it },
@@ -503,41 +962,23 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                 .heightIn(min = 100.dp),
             minLines = 3
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(
-                checked = loadServerNoProxy,
-                onCheckedChange = { checked ->
-                    loadServerNoProxy = checked
-                    noProxyMessage = ""
-                    error = ""
-                    if (checked) {
-                        loadingServerNoProxy = true
-                        scope.launch {
-                            try {
-                                noProxy = NoProxyList.merge(noProxy, NoProxyList.fetch())
-                                noProxyMessage = "Список исключений с сервера добавлен."
-                            } catch (exception: CancellationException) {
-                                throw exception
-                            } catch (exception: Exception) {
-                                Log.e("SettingsScreen", "Failed to load server no-proxy list", exception)
-                                loadServerNoProxy = false
-                                error = "Не удалось загрузить исключения с сервера: " +
-                                    (exception.localizedMessage ?: exception.javaClass.simpleName)
-                            } finally {
-                                loadingServerNoProxy = false
-                            }
-                        }
-                    }
-                },
-                enabled = loaded && !loadingServerNoProxy
-            )
-            Text(
-                if (loadingServerNoProxy) "Загружаем исключения с сервера…" else "Подгрузить исключения с сервера",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        OutlinedButton(
+            onClick = ::syncNoProxyList,
+            enabled = loaded && !syncingNoProxy,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (syncingNoProxy) "Обновляем список…" else "Обновить серверный список исключений")
         }
         if (noProxyMessage.isNotBlank()) {
-            Text(noProxyMessage, style = MaterialTheme.typography.bodySmall)
+            Text(
+                noProxyMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (
+                    noProxyMessage.startsWith("Не удалось") ||
+                    noProxyMessage.startsWith("Сервер недоступен") ||
+                    noProxyMessage.contains("кэш не удалось")
+                ) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         Spacer(Modifier.height(16.dp))
         Row(
@@ -726,7 +1167,7 @@ fun SettingsScreen(onSaved: () -> Unit, onBack: () -> Unit) {
                     saveSettings(portNumber!!)
                 }
             },
-            enabled = loaded,
+            enabled = loaded && !profilesBusy && !syncingNoProxy,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Сохранить")
