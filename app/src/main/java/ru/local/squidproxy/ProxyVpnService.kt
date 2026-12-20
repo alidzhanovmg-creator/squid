@@ -490,7 +490,7 @@ class ProxyVpnService : VpnService() {
                     }
                     return@withLock
                 }
-                TunnelState.status.value = StatusState(result.status)
+                TunnelState.status.value = TunnelState.status.value.copy(status = result.status)
             }
         }
     }
@@ -973,6 +973,7 @@ class ProxyVpnService : VpnService() {
     }
 
     private fun reportProxyTrafficError(reason: String) {
+        Log.e("ProxyVpnService", reason)
         TunnelState.status.value = TunnelState.status.value.copy(reason = reason)
     }
 
