@@ -13,6 +13,18 @@ android {
     namespace = "ru.local.squidproxy"
     compileSdk = 36
 
+    signingConfigs {
+        getByName("debug") {
+            val debugKeystore = file("${System.getProperty("user.home")}/.android/debug.keystore")
+            if (debugKeystore.exists()) {
+                storeFile = debugKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     defaultConfig {
         applicationId = "ru.local.squidproxy"
         minSdk = 34
