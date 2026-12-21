@@ -490,7 +490,7 @@ class ProxyVpnService : VpnService() {
                     }
                     return@withLock
                 }
-                TunnelState.status.value = TunnelState.status.value.copy(status = result.status)
+                TunnelState.status.value = StatusState(result.status, "")
             }
         }
     }

@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="ru.local.squidproxy.ProxyBridgeTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-20T22:56:39.439Z" hostname="codespaces-521497" time="0.048">
+<testsuite name="ru.local.squidproxy.ProxyBridgeTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-21T18:31:23.496Z" hostname="codespaces-e1a64c" time="0.081">
   <properties/>
-  <testcase name="healthCheckRejectsForbiddenConnectResponse" classname="ru.local.squidproxy.ProxyBridgeTest" time="0.045"/>
-  <testcase name="healthCheckAcceptsSuccessfulConnectResponse" classname="ru.local.squidproxy.ProxyBridgeTest" time="0.003"/>
+  <testcase name="httpConnectTunnelRejectsForbiddenResponse" classname="ru.local.squidproxy.ProxyBridgeTest" time="0.069"/>
+  <testcase name="httpConnectTunnelAcceptsSuccessfulResponse" classname="ru.local.squidproxy.ProxyBridgeTest" time="0.003"/>
+  <testcase name="healthCheckReportsProxyAuthorizationFailure" classname="ru.local.squidproxy.ProxyBridgeTest" time="0.005"/>
+  <testcase name="healthCheckAcceptsSuccessfulConnectResponse" classname="ru.local.squidproxy.ProxyBridgeTest" time="0.002"/>
+  <testcase name="healthCheckAcceptsForbiddenConnectResponse" classname="ru.local.squidproxy.ProxyBridgeTest" time="0.002"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

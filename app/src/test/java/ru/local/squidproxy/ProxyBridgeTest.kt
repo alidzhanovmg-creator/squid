@@ -20,12 +20,21 @@ class ProxyBridgeTest {
     }
 
     @Test
-    fun healthCheckRejectsForbiddenConnectResponse() {
+    fun healthCheckAcceptsForbiddenConnectResponse() {
         val result = healthCheckWithResponse(
             "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"
         )
 
-        assertEquals("Ошибка прокси (403)", result.status)
+        assertEquals("Подключено", result.status)
+    }
+
+    @Test
+    fun healthCheckReportsProxyAuthorizationFailure() {
+        val result = healthCheckWithResponse(
+            "HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n"
+        )
+
+        assertEquals("Ошибка авторизации (407)", result.status)
     }
 
     @Test

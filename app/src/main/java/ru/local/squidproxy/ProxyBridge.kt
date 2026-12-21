@@ -347,18 +347,14 @@ object ProxyBridge {
                     "Ошибка авторизации (407)",
                     "Прокси отклонил учетные данные"
                 )
-                in 200..299 -> ProxyHealthCheckResult("Подключено")
+                in 100..599 -> ProxyHealthCheckResult("Подключено")
                 null -> ProxyHealthCheckResult(
                     "Нет связи с прокси",
                     "Прокси не вернул корректный HTTP-ответ на CONNECT"
                 )
-                in 100..599 -> ProxyHealthCheckResult(
-                    "Ошибка прокси ($code)",
-                    "Прокси ответил HTTP $code на запрос CONNECT"
-                )
                 else -> ProxyHealthCheckResult(
-                    "Ошибка прокси ($code)",
-                    "Прокси ответил HTTP $code на запрос CONNECT"
+                    "Нет связи с прокси",
+                    "Прокси вернул некорректный HTTP-код"
                 )
             }
         } catch (exception: SocketTimeoutException) {

@@ -4,7 +4,7 @@
             "outputFile": "ru.local.squidproxy.app-mergeDebugResources-47:/values-es/values-es.xml",
             "map": [
                 {
-                    "source": "/home/codespace/.gradle/caches/8.13/transforms/99fbaf52e38538b0eb207793e1de8ab4/transformed/ui-release/res/values-es/values-es.xml",
+                    "source": "/home/vscode/.gradle/caches/8.13/transforms/2533f85dec760ae5afd53fc8467e5e29/transformed/ui-release/res/values-es/values-es.xml",
                     "from": {
                         "startLines": "2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19",
                         "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",
@@ -21,24 +21,7 @@
                     }
                 },
                 {
-                    "source": "/home/codespace/.gradle/caches/8.13/transforms/00217806b051786631274639e5ed7fe6/transformed/core-1.15.0/res/values-es/values-es.xml",
-                    "from": {
-                        "startLines": "2,3,4,5,6,7,8,9",
-                        "startColumns": "4,4,4,4,4,4,4,4",
-                        "startOffsets": "55,154,256,356,454,561,667,787",
-                        "endColumns": "98,101,99,97,106,105,119,100",
-                        "endOffsets": "149,251,351,449,556,662,782,883"
-                    },
-                    "to": {
-                        "startLines": "2,3,4,5,6,7,8,81",
-                        "startColumns": "4,4,4,4,4,4,4,4",
-                        "startOffsets": "105,204,306,406,504,611,717,8553",
-                        "endColumns": "98,101,99,97,106,105,119,100",
-                        "endOffsets": "199,301,401,499,606,712,832,8649"
-                    }
-                },
-                {
-                    "source": "/home/codespace/.gradle/caches/8.13/transforms/af482f26e25433847fa9ce20ae3013af/transformed/material3-release/res/values-es/values-es.xml",
+                    "source": "/home/vscode/.gradle/caches/8.13/transforms/7a80f4b94860425021c51e7ce01cdcbd/transformed/material3-release/res/values-es/values-es.xml",
                     "from": {
                         "startLines": "2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58",
                         "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",
@@ -55,7 +38,7 @@
                     }
                 },
                 {
-                    "source": "/home/codespace/.gradle/caches/8.13/transforms/85d32d910d8f5328396d299248a47a13/transformed/foundation-release/res/values-es/values-es.xml",
+                    "source": "/home/vscode/.gradle/caches/8.13/transforms/76fd8a3dce10e5d4ddd42aa30741e4d9/transformed/foundation-release/res/values-es/values-es.xml",
                     "from": {
                         "startLines": "2,3",
                         "startColumns": "4,4",
@@ -69,6 +52,23 @@
                         "startOffsets": "8927,9027",
                         "endColumns": "99,101",
                         "endOffsets": "9022,9124"
+                    }
+                },
+                {
+                    "source": "/home/vscode/.gradle/caches/8.13/transforms/a054e1a48da394f65622de3d66ef41cb/transformed/core-1.15.0/res/values-es/values-es.xml",
+                    "from": {
+                        "startLines": "2,3,4,5,6,7,8,9",
+                        "startColumns": "4,4,4,4,4,4,4,4",
+                        "startOffsets": "55,154,256,356,454,561,667,787",
+                        "endColumns": "98,101,99,97,106,105,119,100",
+                        "endOffsets": "149,251,351,449,556,662,782,883"
+                    },
+                    "to": {
+                        "startLines": "2,3,4,5,6,7,8,81",
+                        "startColumns": "4,4,4,4,4,4,4,4",
+                        "startOffsets": "105,204,306,406,504,611,717,8553",
+                        "endColumns": "98,101,99,97,106,105,119,100",
+                        "endOffsets": "199,301,401,499,606,712,832,8649"
                     }
                 }
             ]

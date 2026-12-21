@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="ru.local.squidproxy.DnsPacketTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-20T22:56:39.416Z" hostname="codespaces-521497" time="0.017">
+<testsuite name="ru.local.squidproxy.DnsPacketTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-21T18:31:23.620Z" hostname="codespaces-e1a64c" time="0.002">
   <properties/>
-  <testcase name="rejectsMalformedQueriesAndMismatchedResponses" classname="ru.local.squidproxy.DnsPacketTest" time="0.004"/>
-  <testcase name="servFailPreservesIdAndQuestionCountAndClearsAnswerSections" classname="ru.local.squidproxy.DnsPacketTest" time="0.013"/>
+  <testcase name="rejectsMalformedQueriesAndMismatchedResponses" classname="ru.local.squidproxy.DnsPacketTest" time="0.001"/>
+  <testcase name="servFailPreservesIdAndQuestionCountAndClearsAnswerSections" classname="ru.local.squidproxy.DnsPacketTest" time="0.001"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

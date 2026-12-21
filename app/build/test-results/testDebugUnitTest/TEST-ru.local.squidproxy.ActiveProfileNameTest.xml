@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="ru.local.squidproxy.ActiveProfileNameTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-20T23:16:08.759Z" hostname="codespaces-521497" time="0.07">
+<testsuite name="ru.local.squidproxy.ActiveProfileNameTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-21T18:31:23.580Z" hostname="codespaces-e1a64c" time="0.038">
   <properties/>
-  <testcase name="explicitActiveProfileTakesPriorityOverMatchingProfiles" classname="ru.local.squidproxy.ActiveProfileNameTest" time="0.067"/>
-  <testcase name="infersTheProfileMatchingSavedProxySettings" classname="ru.local.squidproxy.ActiveProfileNameTest" time="0.001"/>
+  <testcase name="explicitActiveProfileTakesPriorityOverMatchingProfiles" classname="ru.local.squidproxy.ActiveProfileNameTest" time="0.037"/>
+  <testcase name="infersTheProfileMatchingSavedProxySettings" classname="ru.local.squidproxy.ActiveProfileNameTest" time="0.0"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ru.local.squidproxy"
-    android:versionCode="219682650"
-    android:versionName="1.0.219682650" >
+    android:versionCode="220041632"
+    android:versionName="1.0.220041632" >
 
     <uses-sdk
         android:minSdkVersion="34"
         android:targetSdkVersion="36" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -63,6 +64,16 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="vpn_http_proxy_tunnel" />
+        </service>
+        <service
+            android:name="ru.local.squidproxy.ProxyQuickSettingsTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_vpn"
+            android:label="Shmel Proxy"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" >
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
         </service>
 
         <activity
