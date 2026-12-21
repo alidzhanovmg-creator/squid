@@ -2,6 +2,21 @@
 <incidents format="6" by="lint 8.13.2" type="conditional_incidents">
 
     <incident
+        id="NotificationPermission"
+        severity="error"
+        message="When targeting Android 13 or higher, posting a permission requires holding the `POST_NOTIFICATIONS` permission">
+        <fix-data missing="android.permission.POST_NOTIFICATIONS"/>
+        <location
+            file="${:app*debug*MAIN*sourceProvider*0*javaDir*0}/ru/local/squidproxy/ProxyVpnService.kt"
+            line="483"
+            column="17"
+            startOffset="16789"
+            endLine="483"
+            endColumn="74"
+            endOffset="16846"/>
+    </incident>
+
+    <incident
         id="QueryPermissionsNeeded"
         severity="warning"
         message="Consider adding a `&lt;queries>` declaration to your manifest when calling this method; see https://g.co/dev/packagevisibility for details">

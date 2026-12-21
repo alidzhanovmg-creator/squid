@@ -6,7 +6,7 @@
     debuggable="true"
     mergedManifest="build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml"
     partialResultsDir="build/intermediates/android_test_lint_partial_results/debug/lintAnalyzeDebugAndroidTest/out"
-    desugaredMethodsFiles="/home/codespace/.gradle/caches/8.13/transforms/22a6b4fab9b62b861f41b4554f258807/transformed/D8BackportedDesugaredMethods.txt">
+    desugaredMethodsFiles="/home/vscode/.gradle/caches/8.13/transforms/22a6b4fab9b62b861f41b4554f258807/transformed/D8BackportedDesugaredMethods.txt">
   <buildFeatures
       namespacing="REQUIRED"/>
   <sourceProviders>
@@ -25,6 +25,6 @@
       type="INSTRUMENTATION_TEST"
       applicationId="ru.local.squidproxy.test"
       generatedResourceFolders="build/generated/res/resValues/androidTest/debug"
-      desugaredMethodsFiles="/home/codespace/.gradle/caches/8.13/transforms/22a6b4fab9b62b861f41b4554f258807/transformed/D8BackportedDesugaredMethods.txt">
+      desugaredMethodsFiles="/home/vscode/.gradle/caches/8.13/transforms/22a6b4fab9b62b861f41b4554f258807/transformed/D8BackportedDesugaredMethods.txt">
   </artifact>
 </variant>

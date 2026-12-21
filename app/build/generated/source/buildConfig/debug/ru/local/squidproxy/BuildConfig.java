@@ -7,6 +7,6 @@ public final class BuildConfig {
   public static final boolean DEBUG = Boolean.parseBoolean("true");
   public static final String APPLICATION_ID = "ru.local.squidproxy";
   public static final String BUILD_TYPE = "debug";
-  public static final int VERSION_CODE = 220041632;
-  public static final String VERSION_NAME = "1.0.220041632";
+  public static final int VERSION_CODE = 220043915;
+  public static final String VERSION_NAME = "1.0.220043915";
 }

@@ -1,10 +1,10 @@
 <libraries>
   <library
       name="__local_aars__:/workspaces/squid/app/libs/hev-socks5-tunnel.aar:unspecified@jar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/f6c043057d91e6a0a4207e6819ec8423/transformed/hev-socks5-tunnel/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/f6c043057d91e6a0a4207e6819ec8423/transformed/hev-socks5-tunnel/jars/classes.jar"
       resolved="__local_aars__:/workspaces/squid/app/libs/hev-socks5-tunnel.aar:unspecified"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/f6c043057d91e6a0a4207e6819ec8423/transformed/hev-socks5-tunnel"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/f6c043057d91e6a0a4207e6819ec8423/transformed/hev-socks5-tunnel"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -18,10 +18,10 @@
       project=":app"/>
   <library
       name="androidx.activity:activity:1.9.3@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/4226c1e53bcd92cbde3dda72e216dddd/transformed/activity-1.9.3/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/4226c1e53bcd92cbde3dda72e216dddd/transformed/activity-1.9.3/jars/classes.jar"
       resolved="androidx.activity:activity:1.9.3"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/4226c1e53bcd92cbde3dda72e216dddd/transformed/activity-1.9.3"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/4226c1e53bcd92cbde3dda72e216dddd/transformed/activity-1.9.3"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -32,10 +32,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.activity:activity-compose:1.9.3@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/fcbf1e7ce379ddbdc9fe8078e13498b7/transformed/activity-compose-1.9.3/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/fcbf1e7ce379ddbdc9fe8078e13498b7/transformed/activity-compose-1.9.3/jars/classes.jar"
       resolved="androidx.activity:activity-compose:1.9.3"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/fcbf1e7ce379ddbdc9fe8078e13498b7/transformed/activity-compose-1.9.3"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/fcbf1e7ce379ddbdc9fe8078e13498b7/transformed/activity-compose-1.9.3"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -46,10 +46,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.activity:activity-ktx:1.9.3@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/477f519346cff6e7c731a36ab46dd8a8/transformed/activity-ktx-1.9.3/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/477f519346cff6e7c731a36ab46dd8a8/transformed/activity-ktx-1.9.3/jars/classes.jar"
       resolved="androidx.activity:activity-ktx:1.9.3"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/477f519346cff6e7c731a36ab46dd8a8/transformed/activity-ktx-1.9.3"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/477f519346cff6e7c731a36ab46dd8a8/transformed/activity-ktx-1.9.3"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -60,10 +60,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.core:core:1.15.0@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/a054e1a48da394f65622de3d66ef41cb/transformed/core-1.15.0/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/a054e1a48da394f65622de3d66ef41cb/transformed/core-1.15.0/jars/classes.jar"
       resolved="androidx.core:core:1.15.0"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/a054e1a48da394f65622de3d66ef41cb/transformed/core-1.15.0"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/a054e1a48da394f65622de3d66ef41cb/transformed/core-1.15.0"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -74,15 +74,15 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.lifecycle:lifecycle-common-jvm:2.8.7@jar"
-      jars="/home/codespace/.gradle/caches/modules-2/files-2.1/androidx.lifecycle/lifecycle-common-jvm/2.8.7/7174a594afb73a9ad9ac9074ce78b94af3cc52a7/lifecycle-common-jvm-2.8.7.jar"
+      jars="/home/vscode/.gradle/caches/modules-2/files-2.1/androidx.lifecycle/lifecycle-common-jvm/2.8.7/7174a594afb73a9ad9ac9074ce78b94af3cc52a7/lifecycle-common-jvm-2.8.7.jar"
       resolved="androidx.lifecycle:lifecycle-common-jvm:2.8.7"
       provided="true"/>
   <library
       name="androidx.lifecycle:lifecycle-livedata-core:2.8.7@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/18f6defea3a9dadae7b2ca69937d177c/transformed/lifecycle-livedata-core-2.8.7/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/18f6defea3a9dadae7b2ca69937d177c/transformed/lifecycle-livedata-core-2.8.7/jars/classes.jar"
       resolved="androidx.lifecycle:lifecycle-livedata-core:2.8.7"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/18f6defea3a9dadae7b2ca69937d177c/transformed/lifecycle-livedata-core-2.8.7"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/18f6defea3a9dadae7b2ca69937d177c/transformed/lifecycle-livedata-core-2.8.7"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -93,10 +93,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.lifecycle:lifecycle-viewmodel-android:2.8.7@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/e6cd58ff2e096eb2f8100dd71cd05cc3/transformed/lifecycle-viewmodel-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/e6cd58ff2e096eb2f8100dd71cd05cc3/transformed/lifecycle-viewmodel-release/jars/classes.jar"
       resolved="androidx.lifecycle:lifecycle-viewmodel-android:2.8.7"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/e6cd58ff2e096eb2f8100dd71cd05cc3/transformed/lifecycle-viewmodel-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/e6cd58ff2e096eb2f8100dd71cd05cc3/transformed/lifecycle-viewmodel-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -107,10 +107,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.lifecycle:lifecycle-runtime-android:2.8.7@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/f4c644bed3707152473eb3fcfa575ea3/transformed/lifecycle-runtime-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/f4c644bed3707152473eb3fcfa575ea3/transformed/lifecycle-runtime-release/jars/classes.jar"
       resolved="androidx.lifecycle:lifecycle-runtime-android:2.8.7"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/f4c644bed3707152473eb3fcfa575ea3/transformed/lifecycle-runtime-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/f4c644bed3707152473eb3fcfa575ea3/transformed/lifecycle-runtime-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -121,10 +121,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/325b813abe4c826d991265852b7b4a73/transformed/lifecycle-viewmodel-ktx-2.8.7/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/325b813abe4c826d991265852b7b4a73/transformed/lifecycle-viewmodel-ktx-2.8.7/jars/classes.jar"
       resolved="androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/325b813abe4c826d991265852b7b4a73/transformed/lifecycle-viewmodel-ktx-2.8.7"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/325b813abe4c826d991265852b7b4a73/transformed/lifecycle-viewmodel-ktx-2.8.7"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -135,10 +135,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.lifecycle:lifecycle-runtime-ktx-android:2.8.7@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/95a0397076d36c5e031959c271b02748/transformed/lifecycle-runtime-ktx-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/95a0397076d36c5e031959c271b02748/transformed/lifecycle-runtime-ktx-release/jars/classes.jar"
       resolved="androidx.lifecycle:lifecycle-runtime-ktx-android:2.8.7"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/95a0397076d36c5e031959c271b02748/transformed/lifecycle-runtime-ktx-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/95a0397076d36c5e031959c271b02748/transformed/lifecycle-runtime-ktx-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -149,10 +149,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.material3:material3-android:1.3.1@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/7a80f4b94860425021c51e7ce01cdcbd/transformed/material3-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/7a80f4b94860425021c51e7ce01cdcbd/transformed/material3-release/jars/classes.jar"
       resolved="androidx.compose.material3:material3-android:1.3.1"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/7a80f4b94860425021c51e7ce01cdcbd/transformed/material3-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/7a80f4b94860425021c51e7ce01cdcbd/transformed/material3-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -163,10 +163,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.ui:ui-tooling-data-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/04c7ad0762a14427d39ea9a89a44ac8c/transformed/ui-tooling-data-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/04c7ad0762a14427d39ea9a89a44ac8c/transformed/ui-tooling-data-release/jars/classes.jar"
       resolved="androidx.compose.ui:ui-tooling-data-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/04c7ad0762a14427d39ea9a89a44ac8c/transformed/ui-tooling-data-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/04c7ad0762a14427d39ea9a89a44ac8c/transformed/ui-tooling-data-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -177,10 +177,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.ui:ui-util-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/18987a531c2b2c0b790546b721051d4d/transformed/ui-util-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/18987a531c2b2c0b790546b721051d4d/transformed/ui-util-release/jars/classes.jar"
       resolved="androidx.compose.ui:ui-util-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/18987a531c2b2c0b790546b721051d4d/transformed/ui-util-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/18987a531c2b2c0b790546b721051d4d/transformed/ui-util-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -191,10 +191,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.ui:ui-unit-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/12a3b656cd9d7d4c92503fc8c9997dc3/transformed/ui-unit-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/12a3b656cd9d7d4c92503fc8c9997dc3/transformed/ui-unit-release/jars/classes.jar"
       resolved="androidx.compose.ui:ui-unit-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/12a3b656cd9d7d4c92503fc8c9997dc3/transformed/ui-unit-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/12a3b656cd9d7d4c92503fc8c9997dc3/transformed/ui-unit-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -205,10 +205,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.ui:ui-graphics-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/fc9cdee1f48b13765ebaeb5e359a92fc/transformed/ui-graphics-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/fc9cdee1f48b13765ebaeb5e359a92fc/transformed/ui-graphics-release/jars/classes.jar"
       resolved="androidx.compose.ui:ui-graphics-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/fc9cdee1f48b13765ebaeb5e359a92fc/transformed/ui-graphics-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/fc9cdee1f48b13765ebaeb5e359a92fc/transformed/ui-graphics-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -219,10 +219,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.foundation:foundation-layout-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/c7b0c0547c0bb1196244019f00bea353/transformed/foundation-layout-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/c7b0c0547c0bb1196244019f00bea353/transformed/foundation-layout-release/jars/classes.jar"
       resolved="androidx.compose.foundation:foundation-layout-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/c7b0c0547c0bb1196244019f00bea353/transformed/foundation-layout-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/c7b0c0547c0bb1196244019f00bea353/transformed/foundation-layout-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -233,10 +233,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.material:material-ripple-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/46acf8f59077aa9d7b854f3483e0bcf0/transformed/material-ripple-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/46acf8f59077aa9d7b854f3483e0bcf0/transformed/material-ripple-release/jars/classes.jar"
       resolved="androidx.compose.material:material-ripple-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/46acf8f59077aa9d7b854f3483e0bcf0/transformed/material-ripple-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/46acf8f59077aa9d7b854f3483e0bcf0/transformed/material-ripple-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -247,10 +247,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.foundation:foundation-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/76fd8a3dce10e5d4ddd42aa30741e4d9/transformed/foundation-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/76fd8a3dce10e5d4ddd42aa30741e4d9/transformed/foundation-release/jars/classes.jar"
       resolved="androidx.compose.foundation:foundation-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/76fd8a3dce10e5d4ddd42aa30741e4d9/transformed/foundation-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/76fd8a3dce10e5d4ddd42aa30741e4d9/transformed/foundation-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -261,10 +261,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.animation:animation-core-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/7890d94033057d42ed4aa20801b4979e/transformed/animation-core-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/7890d94033057d42ed4aa20801b4979e/transformed/animation-core-release/jars/classes.jar"
       resolved="androidx.compose.animation:animation-core-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/7890d94033057d42ed4aa20801b4979e/transformed/animation-core-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/7890d94033057d42ed4aa20801b4979e/transformed/animation-core-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -275,10 +275,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.animation:animation-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/19033e5999331714bdfea703f7fdffc4/transformed/animation-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/19033e5999331714bdfea703f7fdffc4/transformed/animation-release/jars/classes.jar"
       resolved="androidx.compose.animation:animation-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/19033e5999331714bdfea703f7fdffc4/transformed/animation-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/19033e5999331714bdfea703f7fdffc4/transformed/animation-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -289,10 +289,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.ui:ui-geometry-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/dd876c6dc80c8e434f282a1fdb9856cb/transformed/ui-geometry-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/dd876c6dc80c8e434f282a1fdb9856cb/transformed/ui-geometry-release/jars/classes.jar"
       resolved="androidx.compose.ui:ui-geometry-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/dd876c6dc80c8e434f282a1fdb9856cb/transformed/ui-geometry-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/dd876c6dc80c8e434f282a1fdb9856cb/transformed/ui-geometry-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -303,10 +303,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.ui:ui-text-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/a9b93bc6253eea8e34705e1c9fdb3002/transformed/ui-text-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/a9b93bc6253eea8e34705e1c9fdb3002/transformed/ui-text-release/jars/classes.jar"
       resolved="androidx.compose.ui:ui-text-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/a9b93bc6253eea8e34705e1c9fdb3002/transformed/ui-text-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/a9b93bc6253eea8e34705e1c9fdb3002/transformed/ui-text-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -317,10 +317,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.ui:ui-tooling-preview-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/26e2bf6bb362d370cdfe2ec719584178/transformed/ui-tooling-preview-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/26e2bf6bb362d370cdfe2ec719584178/transformed/ui-tooling-preview-release/jars/classes.jar"
       resolved="androidx.compose.ui:ui-tooling-preview-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/26e2bf6bb362d370cdfe2ec719584178/transformed/ui-tooling-preview-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/26e2bf6bb362d370cdfe2ec719584178/transformed/ui-tooling-preview-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -331,10 +331,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.ui:ui-tooling-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/e89308af790673f79dca91094e6482e3/transformed/ui-tooling-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/e89308af790673f79dca91094e6482e3/transformed/ui-tooling-release/jars/classes.jar"
       resolved="androidx.compose.ui:ui-tooling-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/e89308af790673f79dca91094e6482e3/transformed/ui-tooling-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/e89308af790673f79dca91094e6482e3/transformed/ui-tooling-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -345,10 +345,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.material:material-icons-core-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/b3e47d14e7f5b687e9f179677e846b8f/transformed/material-icons-core-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/b3e47d14e7f5b687e9f179677e846b8f/transformed/material-icons-core-release/jars/classes.jar"
       resolved="androidx.compose.material:material-icons-core-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/b3e47d14e7f5b687e9f179677e846b8f/transformed/material-icons-core-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/b3e47d14e7f5b687e9f179677e846b8f/transformed/material-icons-core-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -359,10 +359,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.ui:ui-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/2533f85dec760ae5afd53fc8467e5e29/transformed/ui-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/2533f85dec760ae5afd53fc8467e5e29/transformed/ui-release/jars/classes.jar"
       resolved="androidx.compose.ui:ui-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/2533f85dec760ae5afd53fc8467e5e29/transformed/ui-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/2533f85dec760ae5afd53fc8467e5e29/transformed/ui-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -373,10 +373,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.lifecycle:lifecycle-runtime-compose-android:2.8.7@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/7a97499f66a61fc30355b222486d1942/transformed/lifecycle-runtime-compose-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/7a97499f66a61fc30355b222486d1942/transformed/lifecycle-runtime-compose-release/jars/classes.jar"
       resolved="androidx.lifecycle:lifecycle-runtime-compose-android:2.8.7"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/7a97499f66a61fc30355b222486d1942/transformed/lifecycle-runtime-compose-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/7a97499f66a61fc30355b222486d1942/transformed/lifecycle-runtime-compose-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -387,10 +387,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.lifecycle:lifecycle-viewmodel-savedstate:2.8.7@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/57f608d675ecdd10935e303f93eb9298/transformed/lifecycle-viewmodel-savedstate-2.8.7/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/57f608d675ecdd10935e303f93eb9298/transformed/lifecycle-viewmodel-savedstate-2.8.7/jars/classes.jar"
       resolved="androidx.lifecycle:lifecycle-viewmodel-savedstate:2.8.7"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/57f608d675ecdd10935e303f93eb9298/transformed/lifecycle-viewmodel-savedstate-2.8.7"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/57f608d675ecdd10935e303f93eb9298/transformed/lifecycle-viewmodel-savedstate-2.8.7"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -401,10 +401,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.core:core-ktx:1.15.0@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/b3cfa787ed22e87cf3c7962abdf03aad/transformed/core-ktx-1.15.0/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/b3cfa787ed22e87cf3c7962abdf03aad/transformed/core-ktx-1.15.0/jars/classes.jar"
       resolved="androidx.core:core-ktx:1.15.0"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/b3cfa787ed22e87cf3c7962abdf03aad/transformed/core-ktx-1.15.0"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/b3cfa787ed22e87cf3c7962abdf03aad/transformed/core-ktx-1.15.0"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -415,15 +415,15 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.datastore:datastore-core-okio-jvm:1.1.1@jar"
-      jars="/home/codespace/.gradle/caches/modules-2/files-2.1/androidx.datastore/datastore-core-okio-jvm/1.1.1/cba5887aaa9316d650b3ebc667243ed3a05f4407/datastore-core-okio-jvm-1.1.1.jar"
+      jars="/home/vscode/.gradle/caches/modules-2/files-2.1/androidx.datastore/datastore-core-okio-jvm/1.1.1/cba5887aaa9316d650b3ebc667243ed3a05f4407/datastore-core-okio-jvm-1.1.1.jar"
       resolved="androidx.datastore:datastore-core-okio-jvm:1.1.1"
       provided="true"/>
   <library
       name="androidx.datastore:datastore-core-android:1.1.1@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/8e4c63d4c168f1adacf9d5f969460654/transformed/datastore-core-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/8e4c63d4c168f1adacf9d5f969460654/transformed/datastore-core-release/jars/classes.jar"
       resolved="androidx.datastore:datastore-core-android:1.1.1"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/8e4c63d4c168f1adacf9d5f969460654/transformed/datastore-core-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/8e4c63d4c168f1adacf9d5f969460654/transformed/datastore-core-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -434,15 +434,15 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.datastore:datastore-preferences-core-jvm:1.1.1@jar"
-      jars="/home/codespace/.gradle/caches/modules-2/files-2.1/androidx.datastore/datastore-preferences-core-jvm/1.1.1/e562d4a944240c0e67317f0b862da24aca3aabc/datastore-preferences-core-jvm-1.1.1.jar"
+      jars="/home/vscode/.gradle/caches/modules-2/files-2.1/androidx.datastore/datastore-preferences-core-jvm/1.1.1/e562d4a944240c0e67317f0b862da24aca3aabc/datastore-preferences-core-jvm-1.1.1.jar"
       resolved="androidx.datastore:datastore-preferences-core-jvm:1.1.1"
       provided="true"/>
   <library
       name="androidx.datastore:datastore-android:1.1.1@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/045011bd715755ec7262b0cb47117663/transformed/datastore-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/045011bd715755ec7262b0cb47117663/transformed/datastore-release/jars/classes.jar"
       resolved="androidx.datastore:datastore-android:1.1.1"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/045011bd715755ec7262b0cb47117663/transformed/datastore-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/045011bd715755ec7262b0cb47117663/transformed/datastore-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -453,10 +453,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.datastore:datastore-preferences-android:1.1.1@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/e1a8271c8b6aaaf594f39b828d3dc6f0/transformed/datastore-preferences-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/e1a8271c8b6aaaf594f39b828d3dc6f0/transformed/datastore-preferences-release/jars/classes.jar"
       resolved="androidx.datastore:datastore-preferences-android:1.1.1"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/e1a8271c8b6aaaf594f39b828d3dc6f0/transformed/datastore-preferences-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/e1a8271c8b6aaaf594f39b828d3dc6f0/transformed/datastore-preferences-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -467,10 +467,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.versionedparcelable:versionedparcelable:1.1.1@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/13437115015da416468fefd515e40906/transformed/versionedparcelable-1.1.1/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/13437115015da416468fefd515e40906/transformed/versionedparcelable-1.1.1/jars/classes.jar"
       resolved="androidx.versionedparcelable:versionedparcelable:1.1.1"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/13437115015da416468fefd515e40906/transformed/versionedparcelable-1.1.1"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/13437115015da416468fefd515e40906/transformed/versionedparcelable-1.1.1"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -481,10 +481,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.runtime:runtime-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/25f5a5807d6fe06138e4c240a54a1b98/transformed/runtime-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/25f5a5807d6fe06138e4c240a54a1b98/transformed/runtime-release/jars/classes.jar"
       resolved="androidx.compose.runtime:runtime-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/25f5a5807d6fe06138e4c240a54a1b98/transformed/runtime-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/25f5a5807d6fe06138e4c240a54a1b98/transformed/runtime-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -495,10 +495,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.compose.runtime:runtime-saveable-android:1.7.5@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/8bbc68c781efb5593f7f78b5d79bf5cc/transformed/runtime-saveable-release/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/8bbc68c781efb5593f7f78b5d79bf5cc/transformed/runtime-saveable-release/jars/classes.jar"
       resolved="androidx.compose.runtime:runtime-saveable-android:1.7.5"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/8bbc68c781efb5593f7f78b5d79bf5cc/transformed/runtime-saveable-release"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/8bbc68c781efb5593f7f78b5d79bf5cc/transformed/runtime-saveable-release"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -509,10 +509,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.savedstate:savedstate-ktx:1.2.1@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/26a4e0b0aef760923b423caeb777d150/transformed/savedstate-ktx-1.2.1/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/26a4e0b0aef760923b423caeb777d150/transformed/savedstate-ktx-1.2.1/jars/classes.jar"
       resolved="androidx.savedstate:savedstate-ktx:1.2.1"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/26a4e0b0aef760923b423caeb777d150/transformed/savedstate-ktx-1.2.1"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/26a4e0b0aef760923b423caeb777d150/transformed/savedstate-ktx-1.2.1"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -523,10 +523,10 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.savedstate:savedstate:1.2.1@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/bbd690615947432ce777764e4825991c/transformed/savedstate-1.2.1/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/bbd690615947432ce777764e4825991c/transformed/savedstate-1.2.1/jars/classes.jar"
       resolved="androidx.savedstate:savedstate:1.2.1"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/bbd690615947432ce777764e4825991c/transformed/savedstate-1.2.1"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/bbd690615947432ce777764e4825991c/transformed/savedstate-1.2.1"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -537,25 +537,25 @@
       proguardRules="proguard.txt"/>
   <library
       name="androidx.arch.core:core-common:2.2.0@jar"
-      jars="/home/codespace/.gradle/caches/modules-2/files-2.1/androidx.arch.core/core-common/2.2.0/5e1b8b81dfd5f52c56a8d53b18ca759c19a301f3/core-common-2.2.0.jar"
+      jars="/home/vscode/.gradle/caches/modules-2/files-2.1/androidx.arch.core/core-common/2.2.0/5e1b8b81dfd5f52c56a8d53b18ca759c19a301f3/core-common-2.2.0.jar"
       resolved="androidx.arch.core:core-common:2.2.0"
       provided="true"/>
   <library
       name="androidx.collection:collection-jvm:1.4.0@jar"
-      jars="/home/codespace/.gradle/caches/modules-2/files-2.1/androidx.collection/collection-jvm/1.4.0/e209fb7bd1183032f55a0408121c6251a81acb49/collection-jvm-1.4.0.jar"
+      jars="/home/vscode/.gradle/caches/modules-2/files-2.1/androidx.collection/collection-jvm/1.4.0/e209fb7bd1183032f55a0408121c6251a81acb49/collection-jvm-1.4.0.jar"
       resolved="androidx.collection:collection-jvm:1.4.0"
       provided="true"/>
   <library
       name="androidx.annotation:annotation-jvm:1.8.1@jar"
-      jars="/home/codespace/.gradle/caches/modules-2/files-2.1/androidx.annotation/annotation-jvm/1.8.1/b8a16fe526014b7941c1debaccaf9c5153692dbb/annotation-jvm-1.8.1.jar"
+      jars="/home/vscode/.gradle/caches/modules-2/files-2.1/androidx.annotation/annotation-jvm/1.8.1/b8a16fe526014b7941c1debaccaf9c5153692dbb/annotation-jvm-1.8.1.jar"
       resolved="androidx.annotation:annotation-jvm:1.8.1"
       provided="true"/>
   <library
       name="androidx.annotation:annotation-experimental:1.4.1@aar"
-      jars="/home/codespace/.gradle/caches/8.13/transforms/65025cd47f8d0c3c0bef4998f6510198/transformed/annotation-experimental-1.4.1/jars/classes.jar"
+      jars="/home/vscode/.gradle/caches/8.13/transforms/65025cd47f8d0c3c0bef4998f6510198/transformed/annotation-experimental-1.4.1/jars/classes.jar"
       resolved="androidx.annotation:annotation-experimental:1.4.1"
       provided="true"
-      folder="/home/codespace/.gradle/caches/8.13/transforms/65025cd47f8d0c3c0bef4998f6510198/transformed/annotation-experimental-1.4.1"
+      folder="/home/vscode/.gradle/caches/8.13/transforms/65025cd47f8d0c3c0bef4998f6510198/transformed/annotation-experimental-1.4.1"
       manifest="AndroidManifest.xml"
       resFolder="res"
       assetsFolder="assets"
@@ -566,37 +566,37 @@
       proguardRules="proguard.txt"/>
   <library
       name="org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.7.3@jar"
-      jars="/home/codespace/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.7.3/2b09627576f0989a436a00a4a54b55fa5026fb86/kotlinx-coroutines-core-jvm-1.7.3.jar"
+      jars="/home/vscode/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.7.3/2b09627576f0989a436a00a4a54b55fa5026fb86/kotlinx-coroutines-core-jvm-1.7.3.jar"
       resolved="org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.7.3"
       provided="true"/>
   <library
       name="org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3@jar"
-      jars="/home/codespace/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlinx/kotlinx-coroutines-android/1.7.3/38d9cad3a0b03a10453b56577984bdeb48edeed5/kotlinx-coroutines-android-1.7.3.jar"
+      jars="/home/vscode/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlinx/kotlinx-coroutines-android/1.7.3/38d9cad3a0b03a10453b56577984bdeb48edeed5/kotlinx-coroutines-android-1.7.3.jar"
       resolved="org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3"
       provided="true"/>
   <library
       name="com.squareup.okio:okio-jvm:3.4.0@jar"
-      jars="/home/codespace/.gradle/caches/modules-2/files-2.1/com.squareup.okio/okio-jvm/3.4.0/4e8bd78a52ab935ce383d0092646922154295e54/okio-jvm-3.4.0.jar"
+      jars="/home/vscode/.gradle/caches/modules-2/files-2.1/com.squareup.okio/okio-jvm/3.4.0/4e8bd78a52ab935ce383d0092646922154295e54/okio-jvm-3.4.0.jar"
       resolved="com.squareup.okio:okio-jvm:3.4.0"
       provided="true"/>
   <library
       name="org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.20@jar"
-      jars="/home/codespace/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib-jdk8/1.8.20/73576ddf378c5b4f1f6b449fe6b119b8183fc078/kotlin-stdlib-jdk8-1.8.20.jar"
+      jars="/home/vscode/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib-jdk8/1.8.20/73576ddf378c5b4f1f6b449fe6b119b8183fc078/kotlin-stdlib-jdk8-1.8.20.jar"
       resolved="org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.20"
       provided="true"/>
   <library
       name="org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.20@jar"
-      jars="/home/codespace/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib-jdk7/1.8.20/3aa51faf20aae8b31e1a4bc54f8370673d7b7df4/kotlin-stdlib-jdk7-1.8.20.jar"
+      jars="/home/vscode/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib-jdk7/1.8.20/3aa51faf20aae8b31e1a4bc54f8370673d7b7df4/kotlin-stdlib-jdk7-1.8.20.jar"
       resolved="org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.20"
       provided="true"/>
   <library
       name="org.jetbrains.kotlin:kotlin-stdlib:2.0.21@jar"
-      jars="/home/codespace/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/2.0.21/618b539767b4899b4660a83006e052b63f1db551/kotlin-stdlib-2.0.21.jar"
+      jars="/home/vscode/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/2.0.21/618b539767b4899b4660a83006e052b63f1db551/kotlin-stdlib-2.0.21.jar"
       resolved="org.jetbrains.kotlin:kotlin-stdlib:2.0.21"
       provided="true"/>
   <library
       name="org.jetbrains:annotations:23.0.0@jar"
-      jars="/home/codespace/.gradle/caches/modules-2/files-2.1/org.jetbrains/annotations/23.0.0/8cc20c07506ec18e0834947b84a864bfc094484e/annotations-23.0.0.jar"
+      jars="/home/vscode/.gradle/caches/modules-2/files-2.1/org.jetbrains/annotations/23.0.0/8cc20c07506ec18e0834947b84a864bfc094484e/annotations-23.0.0.jar"
       resolved="org.jetbrains:annotations:23.0.0"
       provided="true"/>
 </libraries>

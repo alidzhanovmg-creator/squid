@@ -27,6 +27,6 @@
       applicationId="ru.local.squidproxy"
       generatedSourceFolders="build/generated/ap_generated_sources/debug/out:build/generated/source/buildConfig/debug"
       generatedResourceFolders="build/generated/res/resValues/debug"
-      desugaredMethodsFiles="/home/codespace/.gradle/caches/8.13/transforms/22a6b4fab9b62b861f41b4554f258807/transformed/D8BackportedDesugaredMethods.txt">
+      desugaredMethodsFiles="/home/vscode/.gradle/caches/8.13/transforms/22a6b4fab9b62b861f41b4554f258807/transformed/D8BackportedDesugaredMethods.txt">
   </artifact>
 </variant>

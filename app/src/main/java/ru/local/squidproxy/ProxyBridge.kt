@@ -575,8 +575,8 @@ object ProxyBridge {
     }
 
     fun copyTo(from: Socket, to: Socket) {
-        from.soTimeout = 60_000
-        to.soTimeout = 60_000
+        from.soTimeout = 30_000
+        to.soTimeout = 30_000
         try {
             val input = from.getInputStream()
             val output = to.getOutputStream()
@@ -603,8 +603,8 @@ object ProxyBridge {
         second: Socket,
         onBytes: (Socket, Int) -> Unit = { _, _ -> }
     ) {
-        first.soTimeout = 60_000
-        second.soTimeout = 60_000
+        first.soTimeout = 30_000
+        second.soTimeout = 30_000
         val firstToSecond = Thread {
             try {
                 copyDirection(first, second, onBytes)

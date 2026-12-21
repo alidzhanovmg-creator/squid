@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -36,6 +37,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
         lifecycleScope.launch {
             InstalledAppsCache.preload(applicationContext)
         }
@@ -56,6 +62,16 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleTileAction(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        TunnelState.isAppVisible.value = true
+    }
+
+    override fun onStop() {
+        TunnelState.isAppVisible.value = false
+        super.onStop()
     }
 
     fun requestVpnPermission(intent: Intent) {

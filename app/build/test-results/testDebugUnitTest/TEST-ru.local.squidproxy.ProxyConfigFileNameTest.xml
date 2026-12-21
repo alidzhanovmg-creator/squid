@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="ru.local.squidproxy.ProxyConfigFileNameTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-21T18:31:23.624Z" hostname="codespaces-e1a64c" time="0.01">
+<testsuite name="ru.local.squidproxy.ProxyConfigFileNameTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-21T19:18:24.950Z" hostname="codespaces-e1a64c" time="0.01">
   <properties/>
   <testcase name="replacesCharactersThatCannotAppearInFileNames" classname="ru.local.squidproxy.ProxyConfigFileNameTest" time="0.008"/>
   <testcase name="usesTheProfileNameWithJsonExtension" classname="ru.local.squidproxy.ProxyConfigFileNameTest" time="0.001"/>
